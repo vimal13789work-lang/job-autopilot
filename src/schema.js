@@ -1,5 +1,5 @@
 'use strict';
-// Har input jo bahar se aata hai (UI, file) yahan validate hota hai. Jo schema me nahi, wo reject.
+// Every external input (UI, files) is validated here. Anything outside the schema is rejected.
 const { z } = require('zod');
 
 const shortText = (max = 120) => z.string().trim().max(max);
@@ -14,7 +14,7 @@ const Settings = z.object({
   minScore: z.number().int().min(0).max(100),
   searchIntervalMin: z.number().int().min(30).max(24 * 60),
   applyGapSec: z.object({ min: z.number().int().min(30).max(3600), max: z.number().int().min(30).max(7200) })
-    .refine((g) => g.max >= g.min, 'max >= min hona chahiye'),
+    .refine((g) => g.max >= g.min, 'max must be >= min'),
   maxResultsPerSearch: z.number().int().min(5).max(50),
   headless: z.boolean(),
   paused: z.boolean(),
@@ -23,9 +23,9 @@ const Settings = z.object({
   }),
 }).strict();
 
-// Form ke standard sawaalon ke jawab. Khaali = "mujhse poochho" (job needs_attention me jaayegi).
+// Answers to standard form questions. Empty means "ask me" (the job moves to needs_attention).
 const Answers = z.object({
-  phone: shortText(20).regex(/^[+\d][\d\s-]{6,19}$|^$/, 'phone sahi nahi'),
+  phone: shortText(20).regex(/^[+\d][\d\s-]{6,19}$|^$/, 'invalid phone number'),
   city: shortText(60),
   totalYears: z.number().min(0).max(60).nullable(),
   noticePeriodDays: z.number().int().min(0).max(365).nullable(),

@@ -70,7 +70,7 @@ On restart, any job stuck in `applying` goes back to `approved`.
 
 ## 4. Main flows
 
-### Search (every `searchIntervalMin`, or "Abhi dhoondho")
+### Search (every `searchIntervalMin`, or "Search now")
 
 For each enabled portal × keyword × city: fetch the public listing (Easy Apply filter, date filter), skip jobs already in the store, fetch the description, score it, and save it as `pending_approval` or `low_match`. A rate-limit response stops the round. The next round runs at the next interval.
 

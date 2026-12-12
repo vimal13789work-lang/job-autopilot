@@ -1,6 +1,6 @@
 'use strict';
-// Ek hi browser (user ki apni login session ke saath), ek waqt me ek hi kaam (mutex).
-// Password kabhi code me nahi aata: user khud browser window me login karta hai, session isi computer par rehti hai.
+// A single browser using the user's own login session, running one task at a time (mutex).
+// No password ever passes through the code: the user signs in inside the browser window and the session stays on this computer.
 const fs = require('node:fs');
 const { PATHS } = require('./config');
 
@@ -9,7 +9,7 @@ let chain = Promise.resolve();
 
 function loadPlaywright() {
   try { return require('playwright'); } catch {
-    throw new Error('Playwright install nahi hai. Chalayein: npm install && npx playwright install chromium');
+    throw new Error('Playwright is not installed. Run: npm install && npx playwright install chromium');
   }
 }
 
@@ -23,7 +23,7 @@ async function getContext({ headless = false } = {}) {
   const opts = { headless, viewport: { width: 1280, height: 860 }, locale: 'en-US', args: ['--disable-blink-features=AutomationControlled'] };
   ctxPromise = (async () => {
     let ctx;
-    // Pehle user ka asli Chrome try karo, na mile to Playwright ka Chromium
+    // Prefer the user's installed Chrome; fall back to Playwright's Chromium
     try { ctx = await chromium.launchPersistentContext(PATHS.browserProfile, { ...opts, channel: 'chrome' }); }
     catch { ctx = await chromium.launchPersistentContext(PATHS.browserProfile, opts); }
     ctx.on('close', () => { ctx._closed = true; ctxPromise = null; });
@@ -32,7 +32,7 @@ async function getContext({ headless = false } = {}) {
   return ctxPromise;
 }
 
-// Browser ke saare kaam line me, ek ke baad ek
+// Serialize all browser work, one task after another
 function withBrowser(fn, opts) {
   const run = chain.then(async () => {
     const ctx = await getContext(opts);
@@ -47,7 +47,7 @@ async function openForLogin(url, opts) {
   const ctx = await getContext({ ...opts, headless: false });
   const page = await ctx.newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  return true; // window khuli rehti hai; user login karke band kar sakta hai
+  return true; // the window stays open; the user signs in and can close it
 }
 
 async function closeBrowser() {

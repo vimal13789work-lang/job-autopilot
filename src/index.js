@@ -19,12 +19,12 @@ const { app, token } = createApp({ store, engine, portals: PORTALS, openForLogin
 
 const server = app.listen(PORT, HOST, () => {
   const url = `http://${HOST}:${PORT}/?token=${token}`;
-  console.log('\n  Job Autopilot chalu hai.');
-  console.log(`  Ye link browser me kholo (kisi ko share mat karna):\n\n  ${url}\n`);
+  console.log('\n  Job Autopilot is running.');
+  console.log(`  Open this link in your browser (do not share it):\n\n  ${url}\n`);
   console.log(`  Data folder: ${DATA_DIR}\n`);
   if (!process.env.NO_OPEN) {
     const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-    try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref(); } catch { /* link upar print hai */ }
+    try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).unref(); } catch { /* the link is printed above */ }
   }
   engine.start(TICK_MS);
 });

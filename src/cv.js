@@ -1,5 +1,5 @@
 'use strict';
-// Kisi bhi CV (PDF/DOCX/TXT, kisi bhi field ka) se profile nikaalna.
+// Extract a profile from any CV (PDF/DOCX/TXT, any field).
 const fs = require('node:fs');
 const path = require('node:path');
 const { findSkills } = require('./skills');
@@ -11,11 +11,11 @@ const TITLE_WORDS = [
 ];
 const TITLE_RE = new RegExp(`\\b(${TITLE_WORDS.join('|')})s?\\b`, 'i');
 
-// File ki asli pehchaan uske pehle bytes se (extension par bharosa nahi)
+// Identify the real file type from its first bytes (never trust the extension)
 function sniffType(buf) {
   if (buf.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
   if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) return 'docx';
-  // Plain text: NUL byte na ho
+  // Plain text: no NUL bytes
   if (!buf.subarray(0, 4096).includes(0)) return 'txt';
   return null;
 }
@@ -34,7 +34,7 @@ async function extractText(file) {
     return { type, text: r.value };
   }
   if (type === 'txt') return { type, text: buf.toString('utf8') };
-  throw new Error('File PDF, DOCX ya TXT honi chahiye');
+  throw new Error('The file must be PDF, DOCX or TXT');
 }
 
 function cleanTitle(line) {
@@ -52,7 +52,7 @@ function parseCv(text) {
   const name = lines.slice(0, 8).find((l) => /^[\p{L} .'-]{3,40}$/u.test(l) && l.split(/\s+/).length <= 4
     && !TITLE_RE.test(l) && !/resume|curriculum|vitae|profile|summary/i.test(l)) || '';
 
-  // Kul experience: "8 years", "8+ yrs", "8.5 years of experience"
+  // Total experience: "8 years", "8+ yrs", "8.5 years of experience"
   let totalYears = null;
   for (const m of text.matchAll(/(\d{1,2}(?:\.\d)?)\s*\+?\s*(?:years|yrs|year)\b[^.\n]{0,40}/gi)) {
     const v = parseFloat(m[1]);
@@ -61,7 +61,7 @@ function parseCv(text) {
     }
   }
 
-  // Job titles: chhoti lines jinme designation ka shabd ho. Pehle wali = sabse nayi (aksar)
+  // Job titles: short lines containing a designation word. The first one is usually the most recent
   const titles = [];
   for (const l of lines) {
     if (l.length > 90 || !TITLE_RE.test(l)) continue;
@@ -82,7 +82,7 @@ function parseCv(text) {
 async function readCv(file) {
   const { type, text } = await extractText(file);
   if (text.replace(/\s/g, '').length < 200) {
-    throw new Error('CV se text nahi nikla. Shayad scan ki hui PDF hai. Word (DOCX) ya text wali PDF upload karein.');
+    throw new Error('Could not read text from this CV. It may be a scanned PDF. Please upload a Word (DOCX) file or a text-based PDF.');
   }
   return { type, ...parseCv(text), textLength: text.length, ext: path.extname(file) };
 }

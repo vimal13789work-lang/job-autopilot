@@ -1,11 +1,11 @@
 'use strict';
-// Application form ke sawaal -> jawab. Sirf wahi jawab jo user ne diya hai ya CV me saaf likha hai.
-// Andaaza kabhi nahi: jawab na mile to null, aur job "needs_attention" me jaati hai.
+// Maps an application-form question to an answer, using only what the user provided or what the CV states plainly.
+// It never guesses: with no answer it returns null and the job moves to "needs_attention".
 const { findSkills } = require('./skills');
 
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').replace(/[*?:]/g, '').trim();
 
-// Kabhi apne aap nahi bharne: personal/sensitive sawaal (user custom jawab de to hi)
+// Never auto-answered: personal/sensitive questions (only an explicit user answer is used)
 const NEVER_AUTO = /gender|race|ethnic|religion|caste|disab|veteran|date of birth|\bdob\b|marital|aadhaar|aadhar|\bpan\b|passport/i;
 
 function yesNo(v) { return v === 'Yes' || v === 'No' ? v : null; }
@@ -14,7 +14,7 @@ function resolve(question, { answers, profile }, { numeric = false } = {}) {
   const q = norm(question);
   if (!q) return null;
 
-  // 1) User ke apne custom jawab (sabse pehle)
+  // 1) The user's own saved answers take priority
   for (const c of answers.custom || []) {
     const cq = norm(c.question);
     if (cq && (q === cq || q.includes(cq) || cq.includes(q))) return c.answer;
@@ -30,7 +30,7 @@ function resolve(question, { answers, profile }, { numeric = false } = {}) {
     if (skills.length) {
       const s = skills[0];
       if (answers.skillYears && answers.skillYears[s] !== undefined) return fmtNum(answers.skillYears[s]);
-      // CV me skill hai to kul experience; nahi hai to imaandari se 0
+      // Skill in the CV: total experience; otherwise answer honestly with 0
       return (profile?.skills || []).includes(s) ? fmtNum(years) : '0';
     }
     return fmtNum(years);
@@ -47,7 +47,7 @@ function resolve(question, { answers, profile }, { numeric = false } = {}) {
   return null;
 }
 
-// "In lakhs" pucha ho to lakh me, warna rupaye me
+// Answer in lakh if the question asks for lakh, otherwise in rupees
 function fmtLakh(lakh, q, numeric) {
   if (/lakh|lpa|lac/.test(q)) return String(lakh);
   if (numeric || /inr|rupee|₹|annual|per annum/.test(q)) return String(Math.round(lakh * 100000));

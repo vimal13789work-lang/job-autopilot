@@ -1,6 +1,6 @@
 'use strict';
-// Chhota JSON "database". Atomic write (temp file + rename) taaki crash par data kharab na ho.
-// Files sirf user khud padh sake (0600), folder 0700.
+// Small JSON store. Writes are atomic (temp file + rename) so a crash never corrupts data.
+// Files are owner-only (0600), the folder 0700.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS = {
   applyGapSec: { min: 90, max: 240 },
   maxResultsPerSearch: 25,
   headless: false,
-  paused: true, // pehli baar band; CV + settings dekhkar user khud chalu kare
+  paused: true, // starts paused; the user starts it after reviewing CV and settings
   portals: { linkedin: { enabled: true, easyApplyOnly: true } },
 };
 
@@ -35,7 +35,7 @@ function emptyStore() {
 function ensureDirs() {
   for (const d of [DATA_DIR, PATHS.uploads, PATHS.screenshots]) {
     fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-    try { fs.chmodSync(d, 0o700); } catch { /* Windows par chmod ka asar nahi */ }
+    try { fs.chmodSync(d, 0o700); } catch { /* chmod has no effect on Windows */ }
   }
 }
 

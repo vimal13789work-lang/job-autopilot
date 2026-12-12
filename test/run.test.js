@@ -1,5 +1,5 @@
 'use strict';
-// node --test: unit + poora flow (nakli LinkedIn par) + security checks.
+// node --test: unit tests, the full workflow against a mock LinkedIn, and security checks.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -31,7 +31,7 @@ Senior Software Engineer | Acme Corp | 2019 - Present
 Built microservices on Azure Kubernetes and Node.js REST APIs, Docker, TypeScript, SonarQube.
 Software Developer - Beta Ltd, 2015-2019. Worked on WCF, Web API, MS SQL, JavaScript.`;
 
-test('answers: sirf diye hue jawab, andaaza nahi', () => {
+test('answers: only user-provided answers, never guesses', () => {
   const { resolve } = require('../src/answers');
   const ctx = { answers: { phone: '9876543210', totalYears: 9, authorizedToWork: 'Yes', needSponsorship: '', custom: [{ question: 'What is your favourite colour?', answer: 'Blue' }], skillYears: {} },
     profile: { skills: ['C#', '.NET'] } };
@@ -45,7 +45,7 @@ test('answers: sirf diye hue jawab, andaaza nahi', () => {
   assert.strictEqual(resolve('Some random question', ctx), null);
 });
 
-test('search page parse', () => {
+test('parses LinkedIn search results', () => {
   const { parseSearch } = require('../src/portals/linkedin');
   const html = '<li><div data-entity-urn="urn:li:jobPosting:555"><h3 class="base-search-card__title">A</h3><h4 class="base-search-card__subtitle">B</h4><span class="job-search-card__location">Noida</span></div></li><li>junk</li>';
   const r = parseSearch(html);
@@ -53,7 +53,7 @@ test('search page parse', () => {
   assert.strictEqual(r[0].portalJobId, '555');
 });
 
-test('poora flow: CV -> search -> approval -> apply -> jawab -> apply', async () => {
+test('full workflow: CV -> search -> approval -> apply -> answer -> apply', async () => {
   const { Store } = require('../src/store');
   const { Engine } = require('../src/engine');
   const { PORTALS } = require('../src/portals');
@@ -78,13 +78,13 @@ test('poora flow: CV -> search -> approval -> apply -> jawab -> apply', async ()
   assert.ok(!j1.description.includes('<script>'), 'description plain text');
   assert.strictEqual(j1.status, 'pending_approval');
 
-  // Login nahi -> apply rukega, job wapas line me
+  // Not signed in: applying stops and the job returns to the queue
   engine.approve('linkedin:1001');
   let r = await engine.applyNext();
   assert.strictEqual(r.status, 'login_required');
   assert.strictEqual(store.jobs['linkedin:1001'].status, 'approved');
 
-  // Login (nakli)
+  // Sign in (mock)
   await withBrowser((page) => page.goto(`${base}/mock/login-now`), { headless: true });
   assert.strictEqual(await engine.checkLogin('linkedin'), true);
 
@@ -93,32 +93,32 @@ test('poora flow: CV -> search -> approval -> apply -> jawab -> apply', async ()
   const sub = mock.submitted.find((x) => x.id === '1001');
   assert.deepStrictEqual({ phone: sub.phone, yrs: sub.yrs, auth: sub.auth, follow: sub.follow, cv: sub.cv }, { phone: '9876543210', yrs: '9', auth: 'Yes', follow: false, cv: 'cv.txt' });
 
-  // Anjaan sawaal -> needs_attention, kuch submit nahi
+  // Unknown question: needs_attention, nothing is submitted
   engine.approve('linkedin:1002');
   r = await engine.applyNext();
   assert.strictEqual(r.status, 'needs_attention', JSON.stringify(r));
   assert.deepStrictEqual(r.questions, ['What is your favourite colour?']);
   assert.ok(!mock.submitted.some((x) => x.id === '1002'));
 
-  // Jawab do -> wapas line me -> apply
+  // Answer it: back to the queue, then applied
   store.answers.custom.push({ question: 'What is your favourite colour?', answer: 'Blue' });
   assert.strictEqual(engine.requeueAnswered(), 1);
   r = await engine.applyNext();
   assert.strictEqual(r.status, 'applied', JSON.stringify(r));
   assert.strictEqual(mock.submitted.find((x) => x.id === '1002').col, 'Blue');
 
-  // Easy Apply nahi -> external
+  // No Easy Apply: external
   engine.approve('linkedin:1003');
   r = await engine.applyNext();
   assert.strictEqual(r.status, 'external', JSON.stringify(r));
 
-  // Din ki limit
+  // Daily limit
   assert.strictEqual(engine.appliedToday(), 2);
   store.settings.dailyLimit = 2;
   store.jobs['linkedin:1003'].status = 'approved';
-  assert.strictEqual(await engine.applyNext(), null, 'limit poori, apply nahi');
+  assert.strictEqual(await engine.applyNext(), null, 'limit reached, nothing applied');
 
-  // Auto approve delay
+  // Auto-approve delay
   store.settings.approveMode = 'auto';
   store.settings.autoApproveDelaySec = 600;
   store.jobs['linkedin:1003'].status = 'pending_approval';
@@ -129,11 +129,11 @@ test('poora flow: CV -> search -> approval -> apply -> jawab -> apply', async ()
   assert.strictEqual(engine.autoApprove(), 1);
   assert.strictEqual(store.jobs['linkedin:1003'].history.at(-1).by, 'auto');
 
-  // Dobara search: duplicate nahi
+  // Searching again adds no duplicates
   assert.strictEqual((await engine.runSearch()).added, 0);
 });
 
-test('server security', async () => {
+test('server security controls', async () => {
   const { Store } = require('../src/store');
   const { Engine } = require('../src/engine');
   const { createApp } = require('../src/server');
@@ -156,12 +156,12 @@ test('server security', async () => {
     assert.strictEqual(res.status, 200);
     assert.match(res.headers.get('content-security-policy'), /default-src 'self'/);
 
-    // DNS rebinding: galat Host
+    // DNS rebinding: wrong Host header
     const http = require('node:http');
     const status = await new Promise((r) => http.get({ host: '127.0.0.1', port, path: '/api/state', headers: { host: 'evil.com', cookie } }, (x) => r(x.statusCode)));
     assert.strictEqual(status, 421);
 
-    // CSRF: header nahi / galat origin
+    // CSRF: missing header / foreign origin
     assert.strictEqual((await fetch(`${url}/api/pause`, { method: 'POST', headers: { cookie } })).status, 403);
     assert.strictEqual((await fetch(`${url}/api/pause`, { method: 'POST', headers: { cookie, ...H, origin: 'http://evil.com' } })).status, 403);
     assert.strictEqual((await fetch(`${url}/api/pause`, { method: 'POST', headers: { cookie, ...H, 'content-type': 'application/json' }, body: '{"paused":true}' })).status, 200);
@@ -176,7 +176,7 @@ test('server security', async () => {
     assert.deepStrictEqual(store.settings.locations, ['Bengaluru', 'Delhi']);
     assert.strictEqual((await fetch(`${url}/api/jobs/..%2F..%2Fetc/approve`, { method: 'POST', headers: { cookie, ...H } })).status, 400);
 
-    // CV: naam .pdf par andar text = reject; asli DOCX = accept
+    // CV: a text file named .pdf is rejected; a real DOCX is accepted
     const fd1 = new FormData(); fd1.append('cv', new Blob([CV_TEXT]), 'fake.pdf');
     assert.strictEqual((await fetch(`${url}/api/cv`, { method: 'POST', headers: { cookie, ...H }, body: fd1 })).status, 400);
     const docx = path.join(tmp, 'cv.docx');
@@ -188,7 +188,7 @@ test('server security', async () => {
     assert.ok(upj.profile.skills.includes('.NET'));
     assert.strictEqual(upj.profile.name, 'Vimal Kumar');
 
-    // Data files sirf owner padh sake
+    // Data files are readable by the owner only
     if (process.platform !== 'win32') {
       assert.strictEqual(fs.statSync(path.join(tmp, 'store.json')).mode & 0o077, 0);
       assert.strictEqual(fs.statSync(path.join(tmp, 'secret.json')).mode & 0o077, 0);

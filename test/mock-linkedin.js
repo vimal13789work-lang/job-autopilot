@@ -1,5 +1,5 @@
 'use strict';
-// Nakli LinkedIn: tests me asli site ko chhue bina poora flow (search, login, Easy Apply form) chalane ke liye.
+// Mock LinkedIn: runs the full flow (search, sign-in, Easy Apply form) in tests without touching the real site.
 const express = require('express');
 
 const JOBS = {

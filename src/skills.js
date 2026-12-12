@@ -1,6 +1,6 @@
 'use strict';
-// Har field ke skills ki list (sirf IT nahi): canonical naam -> aliases (lowercase).
-// Naya skill chahiye to yahan ek line jodo.
+// Skill taxonomy across fields (not only IT): canonical name -> aliases (lowercase).
+// To support a new skill, add one line here.
 const SKILLS = {
   // Software
   '.NET': ['.net', 'dotnet', 'asp.net', '.net core', 'net core', 'asp.net core'],
@@ -65,7 +65,7 @@ const SKILLS = {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const compiled = Object.entries(SKILLS).map(([name, aliases]) => ({
   name,
-  // Shabd ki seema par match, taaki "java" "javascript" me na mile aur "c#"/".net" bhi chale
+  // Match on word boundaries so "java" does not match "javascript", while "c#" and ".net" still work
   res: aliases.map((a) => new RegExp(`(^|[^a-z0-9+#.])${escapeRe(a)}(?=$|[^a-z0-9+#])`, 'i')),
 }));
 

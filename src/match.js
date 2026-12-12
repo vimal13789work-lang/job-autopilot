@@ -11,7 +11,7 @@ function scoreJob(job, profile, keywords = []) {
   const matched = jobSkills.filter((s) => mine.has(s));
   const missing = jobSkills.filter((s) => !mine.has(s));
 
-  // 70: skills ka mel. 30: title aapke keywords/titles jaisa hai ya nahi
+  // 70 points: skill overlap. 30 points: how closely the title matches the user's keywords/titles
   const skillPart = jobSkills.length ? (matched.length / jobSkills.length) * 70 : 0;
   const titleWords = new Set(words(job.title).filter((w) => !STOP.has(w)));
   const targets = [...keywords, ...(profile?.titles || [])].map((k) => words(k).filter((w) => !STOP.has(w)));

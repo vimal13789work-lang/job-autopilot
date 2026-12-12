@@ -1,7 +1,7 @@
 'use strict';
-// LinkedIn portal.
-// - Dhoondhna: LinkedIn ki public (bina login) job listing. Aapka account isme use nahi hota.
-// - Apply: aapke logged-in browser me "Easy Apply" form, aapke diye jawabon se. Anjaan sawaal par ruk jaata hai.
+// LinkedIn adapter.
+// - Search: LinkedIn's public (signed-out) job listings. The user's account is not used for searching.
+// - Apply: the "Easy Apply" form in the user's signed-in browser, filled from their answers. Stops on any unknown question.
 const { parse } = require('node-html-parser');
 const { LINKEDIN_BASE } = require('../config');
 const { resolve } = require('../answers');
@@ -20,7 +20,7 @@ class RateLimited extends Error { constructor(m) { super(m); this.name = 'RateLi
 
 async function get(url) {
   const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow' });
-  if (res.status === 429 || res.status === 999) throw new RateLimited(`LinkedIn ne thodi der ke liye roka (${res.status})`);
+  if (res.status === 429 || res.status === 999) throw new RateLimited(`LinkedIn is rate limiting requests (${res.status})`);
   if (!res.ok) throw new Error(`LinkedIn ${res.status}`);
   return res.text();
 }
@@ -97,7 +97,7 @@ async function isRequired(el) {
     || !!n.closest('[data-test-form-element]')?.querySelector('[class*="required"], .fb-dash-form-element__label-title--is-required'));
 }
 
-// Ek step ke saare khaali fields bharna. Return: jinka jawab nahi mila.
+// Fill every empty field in the current step. Returns the questions that could not be answered.
 async function fillStep(page, dialog, ctx) {
   const unanswered = [];
 
@@ -110,7 +110,7 @@ async function fillStep(page, dialog, ctx) {
     if (a !== null && numeric && !/^\d+(\.\d+)?$/.test(a)) a = null;
     if (a === null) { if (await isRequired(el)) unanswered.push(q); continue; }
     await el.fill(a);
-    // Shehar wale field me suggestion list aati hai
+    // City fields show a suggestion list
     if (/city|location/i.test(q)) {
       const opt = page.locator('[role="listbox"] [role="option"]').first();
       if (await opt.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await opt.click();
@@ -130,7 +130,7 @@ async function fillStep(page, dialog, ctx) {
     await sel.selectOption({ label: pick });
   }
 
-  // Radio (Yes/No wagaira)
+  // Radio groups (Yes/No etc.)
   for (const fs of await dialog.locator('fieldset').all()) {
     const radios = fs.locator('input[type="radio"]');
     if (!(await fs.isVisible()) || !(await radios.count()) || (await fs.locator('input[type="radio"]:checked').count())) continue;
@@ -142,26 +142,26 @@ async function fillStep(page, dialog, ctx) {
     await target.click();
   }
 
-  // Resume: agar upload maanga hai aur koi resume chuna nahi hai to apni CV daalo
+  // Resume: upload the CV if an upload is requested and no resume is selected yet
   const file = dialog.locator('input[type="file"]').first();
   if (ctx.cvPath && (await file.count())) {
     const chosen = await dialog.locator('input[type="radio"][name*="resume" i]:checked, [class*="resume"][class*="selected"]').count();
     if (!chosen) await file.setInputFiles(ctx.cvPath).catch(() => {});
   }
 
-  // Zaroori checkbox (jaise "I agree") khud tick nahi karte
+  // Required consent checkboxes (e.g. "I agree") are never ticked automatically
   for (const cb of await dialog.locator('input[type="checkbox"]').all()) {
     if ((await cb.isVisible()) && !(await cb.isChecked()) && (await isRequired(cb))) unanswered.push(await labelFor(page, cb));
   }
   return [...new Set(unanswered.filter(Boolean))];
 }
 
-// Gadbad hone par screenshot (sirf aapke computer par) taaki baad me dekh sakein kya hua
+// On failure, save a screenshot (locally only) to help diagnose what happened
 async function snap(page, job) {
   try {
     const { PATHS } = require('../config');
     await page.screenshot({ path: require('node:path').join(PATHS.screenshots, `${id}-${job.portalJobId}-${Date.now()}.png`) });
-  } catch { /* screenshot zaroori nahi */ }
+  } catch { /* screenshots are best-effort */ }
 }
 
 async function visible(loc) { return loc.isVisible({ timeout: 500 }).catch(() => false); }
@@ -174,15 +174,15 @@ async function discard(page) {
 
 async function apply(page, job, ctx) {
   await page.goto(jobUrl(job.portalJobId), { waitUntil: 'domcontentloaded', timeout: 45000 });
-  if (/\/(login|authwall|checkpoint)/.test(page.url())) return { status: 'login_required', message: 'LinkedIn login chahiye' };
+  if (/\/(login|authwall|checkpoint)/.test(page.url())) return { status: 'login_required', message: 'LinkedIn sign-in required' };
   await sleep(rand(1500, 3000));
 
   if (await visible(page.locator('.artdeco-inline-feedback__message:has-text("Applied"), .post-apply-timeline'))) {
-    return { status: 'already_applied', message: 'Pehle se apply kiya hua' };
+    return { status: 'already_applied', message: 'Already applied' };
   }
   const easy = page.locator('button.jobs-apply-button[aria-label*="Easy Apply"], button[aria-label^="Easy Apply"]').first();
   if (!(await easy.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false))) {
-    return { status: 'external', message: 'Easy Apply nahi hai, company ki site par apply karna hoga' };
+    return { status: 'external', message: 'No Easy Apply; apply on the company website' };
   }
   await easy.click();
   const dialog = page.locator('[role="dialog"]').filter({ has: page.locator('button') }).first();
@@ -191,7 +191,7 @@ async function apply(page, job, ctx) {
   for (let step = 0; step < 15; step++) {
     await sleep(rand(800, 1800));
     const missing = await fillStep(page, dialog, ctx);
-    if (missing.length) { await discard(page); return { status: 'needs_attention', questions: missing, message: 'Kuch sawaalon ke jawab chahiye' }; }
+    if (missing.length) { await discard(page); return { status: 'needs_attention', questions: missing, message: 'Some questions need your answer' }; }
 
     const submit = dialog.locator('button[aria-label="Submit application"]').filter({ visible: true }).first();
     if (await visible(submit)) {
@@ -201,25 +201,25 @@ async function apply(page, job, ctx) {
       const done = page.getByText(/application (was )?sent/i).filter({ visible: true }).first();
       if (await done.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
         await page.keyboard.press('Escape').catch(() => {});
-        return { status: 'applied', message: 'Apply ho gaya' };
+        return { status: 'applied', message: 'Application submitted' };
       }
       await snap(page, job);
-      return { status: 'failed', message: 'Submit ke baad confirmation nahi dikha' };
+      return { status: 'failed', message: 'No confirmation shown after submitting' };
     }
 
     const next = dialog.locator('button[aria-label="Review your application"], button[aria-label="Continue to next step"]').filter({ visible: true }).first();
-    if (!(await visible(next))) { await discard(page); return { status: 'failed', message: 'Form ka agla button nahi mila' }; }
+    if (!(await visible(next))) { await discard(page); return { status: 'failed', message: 'Could not find the next button in the form' }; }
     await next.click();
     await sleep(rand(700, 1400));
     const errs = dialog.locator('.artdeco-inline-feedback--error');
     if (await errs.count() && await visible(errs.first())) {
       const msgs = await errs.allInnerTexts();
       await discard(page);
-      return { status: 'needs_attention', questions: msgs.map((m) => m.trim()).filter(Boolean), message: 'Form ne kuch jawab maange' };
+      return { status: 'needs_attention', questions: msgs.map((m) => m.trim()).filter(Boolean), message: 'The form rejected some answers' };
     }
   }
   await discard(page);
-  return { status: 'failed', message: 'Form bahut lamba tha' };
+  return { status: 'failed', message: 'The form had too many steps' };
 }
 
 module.exports = { id, name, search, fetchDetails, parseSearch, loginUrl, checkLogin, apply, jobUrl, RateLimited };

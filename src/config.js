@@ -2,7 +2,7 @@
 const path = require('node:path');
 const os = require('node:os');
 
-// Sab data user ke apne computer par, ek hi folder me. Git me kabhi nahi jaata (.gitignore).
+// All user data lives in one folder on the user's own computer and is never committed (.gitignore).
 const DATA_DIR = path.resolve(process.env.JOB_AUTOPILOT_DATA_DIR || path.join(os.homedir(), '.job-autopilot'));
 
 module.exports = {
@@ -14,12 +14,12 @@ module.exports = {
     browserProfile: path.join(DATA_DIR, 'browser-profile'),
     screenshots: path.join(DATA_DIR, 'screenshots'),
   },
-  // Server sirf isi computer par sunta hai. Bahar ke network se koi nahi khol sakta.
+  // The server listens on this computer only and cannot be reached from the network.
   HOST: '127.0.0.1',
   PORT: Number(process.env.PORT) || 4870,
   TIMEZONE: process.env.TZ_NAME || 'Asia/Kolkata',
   MAX_CV_BYTES: 5 * 1024 * 1024,
-  // Sirf tests ke liye: mock LinkedIn. Production me hamesha asli domain.
+  // Tests only: point at a mock LinkedIn. Production always uses the real domain.
   LINKEDIN_BASE: process.env.LINKEDIN_BASE_URL || 'https://www.linkedin.com',
   TICK_MS: Number(process.env.TICK_MS) || 15000,
 };

@@ -1,9 +1,9 @@
 'use strict';
-// Local web board. Security:
-//  - sirf 127.0.0.1 par sunta hai (network se koi nahi khol sakta)
-//  - har API call ke liye secret token (HttpOnly + SameSite=Strict cookie)
-//  - Host header check (DNS rebinding se bachav), Origin check + custom header (CSRF se bachav)
-//  - sakht CSP, sab input zod se validate, CV ke bytes check, size limit
+// Local web board and API. Security:
+//  - listens on 127.0.0.1 only (unreachable from the network)
+//  - secret token required for every API call (HttpOnly + SameSite=Strict cookie)
+//  - Host header check (DNS rebinding), Origin check + custom header (CSRF)
+//  - strict CSP, zod validation for all input, CV magic-byte check, size limits
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -62,10 +62,10 @@ function createApp({ store, engine, portals, openForLogin, port }) {
     next();
   });
 
-  // Token wala link ek baar kholo -> cookie set -> URL se token hata do
+  // Opening the token link once sets the cookie, then redirects to strip the token from the URL
   app.get('/', (req, res, next) => {
     if (req.query.token) {
-      if (!safeEq(req.query.token, token)) return res.status(401).send('Galat token');
+      if (!safeEq(req.query.token, token)) return res.status(401).send('Invalid token');
       res.set('Set-Cookie', `ja_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`);
       return res.redirect('/');
     }
@@ -126,7 +126,7 @@ function createApp({ store, engine, portals, openForLogin, port }) {
     const a = req.params.action;
     const j = a === 'approve' || a === 'retry' ? engine.approve(id) : a === 'reject' ? engine.reject(id) : undefined;
     if (j === undefined) return res.status(400).json({ error: 'bad action' });
-    return j ? res.json(JOB_PUBLIC(j)) : res.status(409).json({ error: 'is haalat me ye nahi ho sakta' });
+    return j ? res.json(JOB_PUBLIC(j)) : res.status(409).json({ error: 'This action is not allowed in the job\'s current state' });
   });
 
   api.post('/approve-all', (req, res) => {
@@ -156,7 +156,7 @@ function createApp({ store, engine, portals, openForLogin, port }) {
 
   api.post('/answers/question', (req, res) => {
     const q = String(req.body?.question || '').trim().slice(0, 300), a = String(req.body?.answer || '').trim().slice(0, 300);
-    if (q.length < 3 || !a) return res.status(400).json({ error: 'sawaal aur jawab dono chahiye' });
+    if (q.length < 3 || !a) return res.status(400).json({ error: 'Both question and answer are required' });
     const custom = store.answers.custom.filter((c) => norm(c.question) !== norm(q));
     custom.push({ question: q, answer: a });
     store.answers.custom = custom.slice(-300);
@@ -166,11 +166,11 @@ function createApp({ store, engine, portals, openForLogin, port }) {
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_CV_BYTES, files: 1, fields: 5 } });
   api.post('/cv', upload.single('cv'), async (req, res) => {
-    if (!req.file) return res.status(400).json({ error: 'file nahi mili' });
+    if (!req.file) return res.status(400).json({ error: 'No file received' });
     const type = sniffType(req.file.buffer);
     const ext = path.extname(req.file.originalname || '').toLowerCase();
     if (!type || !['.pdf', '.docx', '.txt'].includes(ext) || `.${type}` !== ext) {
-      return res.status(400).json({ error: 'Sirf PDF, DOCX ya TXT (aur file sach me wahi ho)' });
+      return res.status(400).json({ error: 'Only genuine PDF, DOCX or TXT files are accepted' });
     }
     const fname = `cv-${crypto.randomBytes(8).toString('hex')}${ext}`;
     const full = path.join(PATHS.uploads, fname);
@@ -181,12 +181,12 @@ function createApp({ store, engine, portals, openForLogin, port }) {
       if (old && old !== fname) fs.rmSync(path.join(PATHS.uploads, path.basename(old)), { force: true });
       const safeName = path.basename(req.file.originalname).replace(/[^\p{L}\p{N} ._()-]/gu, '_').slice(0, 100);
       store.data.profile = { ...parsed, cvFile: fname, cvOriginalName: safeName, uploadedAt: new Date().toISOString() };
-      // Jo jawab khaali hain, CV se bhar do (user baad me badal sakta hai)
+      // Pre-fill empty answers from the CV (the user can change them later)
       const a = store.answers;
       if (!a.phone && parsed.phone) a.phone = parsed.phone;
       if (a.totalYears === null && parsed.totalYears !== null) a.totalYears = parsed.totalYears;
       if (!store.settings.keywords.length) store.settings.keywords = parsed.suggestedKeywords;
-      // Naya CV = purane scores dobara
+      // A new CV means every job is re-scored
       const { scoreJob } = require('./match');
       for (const j of Object.values(store.jobs)) Object.assign(j, scoreJob(j, store.profile, engine.keywords()));
       store.log('cv_uploaded', { skills: parsed.skills.length });
@@ -199,7 +199,7 @@ function createApp({ store, engine, portals, openForLogin, port }) {
   });
 
   api.post('/search-now', (req, res) => {
-    if (engine.busy) return res.status(409).json({ error: `Abhi ${engine.busy} chal raha hai` });
+    if (engine.busy) return res.status(409).json({ error: `A ${engine.busy} is already running` });
     engine.runSearch().catch((e) => store.log('error', { message: String(e.message).slice(0, 200) }));
     res.json({ started: true });
   });
@@ -213,7 +213,7 @@ function createApp({ store, engine, portals, openForLogin, port }) {
 
   api.post('/portals/:pid/:action', async (req, res) => {
     const portal = portals[req.params.pid];
-    if (!portal) return res.status(404).json({ error: 'portal nahi mila' });
+    if (!portal) return res.status(404).json({ error: 'Unknown portal' });
     if (req.params.action === 'login') {
       await openForLogin(portal.loginUrl());
       (store.runtime.login ||= {})[portal.id] = null;
@@ -228,7 +228,7 @@ function createApp({ store, engine, portals, openForLogin, port }) {
 
   app.use('/api', api);
   app.use((err, req, res, _next) => {
-    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File 5MB se badi hai' : 'Kuch gadbad hui';
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 5 MB' : 'Request failed';
     store.log('error', { message: String(err.message).slice(0, 200) });
     res.status(err.status && err.status < 500 ? err.status : 400).json({ error: msg });
   });

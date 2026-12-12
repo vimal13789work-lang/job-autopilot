@@ -1,10 +1,10 @@
 'use strict';
-// Dimaag: dhoondhna -> score -> approval (manual/auto) -> din ki limit ke andar apply.
+// Core workflow: search -> score -> approval (manual/auto) -> apply within the daily limit.
 //
-// Job ki states:
+// Job states:
 //   pending_approval -> approved -> applying -> applied
-//                    -> rejected            -> needs_attention (jawab do, phir approved)
-//   low_match (score kam)                   -> external / already_applied / failed
+//                    -> rejected            -> needs_attention (answer, then approved)
+//   low_match (score too low)                 -> external / already_applied / failed
 const { scoreJob } = require('./match');
 const { norm } = require('./answers');
 const { TIMEZONE } = require('./config');
@@ -21,7 +21,7 @@ class Engine {
     this.now = now;
     this.busy = null; // 'search' | 'apply' | null
     this.timer = null;
-    // Crash ke baad atki jobs wapas line me
+    // After a crash, return jobs stuck in 'applying' to the queue
     for (const j of Object.values(store.jobs)) if (j.status === 'applying') this.setStatus(j, 'approved', 'restart');
     store.save();
   }
@@ -50,9 +50,9 @@ class Engine {
   async runSearch() {
     if (this.busy) return { skipped: this.busy };
     const { settings, profile } = this.store;
-    if (!profile) return { error: 'Pehle CV upload karein' };
+    if (!profile) return { error: 'Upload a CV first' };
     const keywords = this.keywords();
-    if (!keywords.length) return { error: 'Keywords khaali hain' };
+    if (!keywords.length) return { error: 'No search keywords set' };
     this.busy = 'search';
     let found = 0, added = 0;
     const notes = [];
@@ -63,7 +63,7 @@ class Engine {
           for (const location of settings.locations) {
             let list;
             try { list = await portal.search({ keyword, location, settings }); }
-            catch (e) { notes.push(`${portal.name}: ${e.message}`); if (e.name === 'RateLimited' || /roka/.test(e.message)) break outer; continue; }
+            catch (e) { notes.push(`${portal.name}: ${e.message}`); if (e.name === 'RateLimited') break outer; continue; }
             found += list.length;
             for (const r of list) {
               const id = `${pid}:${r.portalJobId}`;
@@ -123,7 +123,7 @@ class Engine {
     return n;
   }
 
-  // User ne naye jawab diye: jo jobs unhi sawaalon par ruki thi, unhe wapas line me lagao
+  // The user answered new questions: re-queue jobs that were paused only on those questions
   requeueAnswered() {
     let n = 0;
     const known = new Set((this.store.answers.custom || []).map((c) => norm(c.question)));
@@ -205,7 +205,7 @@ class Engine {
     return ok;
   }
 
-  // ---------- Har kuch second me ----------
+  // ---------- Periodic tick ----------
   async tick() {
     const s = this.store.settings;
     if (s.paused || this.busy) return;
