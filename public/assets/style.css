@@ -54,6 +54,8 @@ label.f > span { display: block; margin-bottom: 3px; }
 .list-edit { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .list-edit .chip { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; padding: 3px 8px; }
 .list-edit .chip button { background: none; color: var(--muted); padding: 0 2px; }
+button.pick { background: transparent; color: var(--text); border: 1px dashed var(--line); font-weight: 500; padding: 3px 10px; font-size: 13px; }
+button.pick.on { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
 .row { display: flex; gap: 8px; } .row > * { flex: 1; } .row > button { flex: 0 0 auto; }
 h2 { font-size: 18px; margin: 4px 0 12px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

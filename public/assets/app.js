@@ -183,12 +183,29 @@
       const s = structuredClone(state.settings);
       const listEditor = (key, placeholder) => {
         const wrap = h('div', { class: 'list-edit' });
-        const draw = () => wrap.replaceChildren(...s[key].map((v, i) => h('span', { class: 'chip' }, v, h('button', { title: 'Hatao', onclick: () => { s[key].splice(i, 1); draw(); } }, '×'))));
+        let draw = () => wrap.replaceChildren(...s[key].map((v, i) => h('span', { class: 'chip' }, v, h('button', { title: 'Hatao', onclick: () => { s[key].splice(i, 1); draw(); } }, '×'))));
         draw();
         const inp = h('input', { placeholder });
         const add = () => { const v = inp.value.trim(); if (v && !s[key].some((x) => x.toLowerCase() === v.toLowerCase())) { s[key].push(v); draw(); } inp.value = ''; };
         inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
-        return [wrap, h('div', { class: 'row' }, inp, h('button', { class: 'ghost', onclick: add }, 'Jodo'))];
+        const out = [wrap, h('div', { class: 'row' }, inp, h('button', { class: 'ghost', onclick: add }, 'Jodo'))];
+        if (key === 'locations') {
+          // Ek click me kai shehar chuno / hatao
+          const POPULAR = ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Ghaziabad', 'Faridabad', 'Dehradun', 'Bengaluru', 'Hyderabad', 'Pune', 'Mumbai', 'Chennai', 'Kolkata', 'Jaipur', 'Chandigarh', 'Ahmedabad', 'Lucknow', 'Indore', 'Remote'];
+          const sug = h('div', { class: 'list-edit' });
+          const drawSug = () => sug.replaceChildren(...POPULAR.map((c) => {
+            const on = s.locations.some((x) => x.toLowerCase() === c.toLowerCase());
+            return h('button', { class: on ? 'pick on' : 'pick', onclick: () => {
+              s.locations = on ? s.locations.filter((x) => x.toLowerCase() !== c.toLowerCase()) : [...s.locations, c];
+              draw(); drawSug();
+            } }, on ? `✓ ${c}` : `+ ${c}`);
+          }));
+          const origDraw = draw;
+          draw = () => { origDraw(); drawSug(); };
+          drawSug();
+          out.push(h('div', { class: 'help' }, 'Jaldi chuno (ek saath kitne bhi):'), sug);
+        }
+        return out;
       };
       const seg = (key, opts) => {
         const w = h('div', { class: 'seg' });
