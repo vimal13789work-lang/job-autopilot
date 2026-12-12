@@ -1,0 +1,26 @@
+{
+  "name": "job-autopilot",
+  "version": "0.1.0",
+  "description": "Apni CV se job dhoondhe, aapki approval se LinkedIn par Easy Apply kare. Local, private, secure.",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test test/run.test.js",
+    "start": "node src/index.js",
+    "setup": "npx playwright install chromium"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.3.0",
+    "mammoth": "^1.13.1",
+    "multer": "^2.5.0",
+    "node-html-parser": "^9.0.20",
+    "pdf-parse": "1.1.1",
+    "playwright": "^1.49.0",
+    "zod": "^4.6.7"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "pdf-parse": "1.1.1"
+}

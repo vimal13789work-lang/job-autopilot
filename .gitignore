@@ -1,0 +1,10 @@
+node_modules/
+# User data (CV, browser session, token) kabhi repo me nahi
+.job-autopilot/
+data/
+*.pdf
+*.docx
+.env
+*.log
+screenshots/
+.DS_Store

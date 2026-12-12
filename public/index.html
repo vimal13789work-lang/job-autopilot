@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Autopilot</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Job Autopilot</div>
+    <div id="statusbar" class="statusbar"></div>
+    <div class="actions">
+      <button id="btn-search" class="ghost">Abhi dhoondho</button>
+      <button id="btn-pause"></button>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="approve" class="active">Approval <span class="badge" id="b-approve"></span></button>
+    <button data-tab="queue">Line me <span class="badge" id="b-queue"></span></button>
+    <button data-tab="applied">Apply ho gaye <span class="badge" id="b-applied"></span></button>
+    <button data-tab="attention">Jawab chahiye <span class="badge warn" id="b-attention"></span></button>
+    <button data-tab="other">Baaki</button>
+    <button data-tab="cv">CV</button>
+    <button data-tab="answers">Form ke jawab</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="log">Activity</button>
+  </nav>
+  <main id="view"></main>
+  <div id="toast" class="toast" hidden></div>
+</body>
+</html>
