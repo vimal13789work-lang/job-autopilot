@@ -5,7 +5,7 @@ export const CONFIG = {
   licensingEnabled: false,
 
   // Firebase web settings (Project settings → General → Your apps → Web app). Public by design.
-  firebaseProjectId: '',
+  firebaseProjectId: 'job-autopilot-f468b',
   firebaseApiKey: '',
 
   // Owner of the admin page (#admin). Must match the email in firebase/firestore.rules.
