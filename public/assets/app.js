@@ -41,9 +41,27 @@
     return s >= 0 ? `in ${u}` : `${u} ago`;
   };
 
+  // Desktop notifications when new jobs await approval or an application needs input
+  let seen = null;
+  const alertsOn = () => localStorage.getItem('alerts') === 'on' && 'Notification' in window && Notification.permission === 'granted';
+  function alertChanges(s) {
+    const now = { approve: s.counts.pending_approval || 0, attention: s.openQuestions || s.counts.needs_attention || 0, applied: s.counts.applied || 0 };
+    if (seen && alertsOn()) {
+      const msgs = [];
+      if (now.approve > seen.approve) msgs.push(`${now.approve - seen.approve} new matching job${now.approve - seen.approve === 1 ? '' : 's'} awaiting your approval`);
+      if (now.attention > seen.attention) msgs.push('An application needs your input');
+      if (now.applied > seen.applied) msgs.push(`Applied to ${now.applied - seen.applied} job${now.applied - seen.applied === 1 ? '' : 's'}`);
+      if (msgs.length) { try { const n = new Notification('Job Autopilot', { body: msgs.join('. '), tag: 'job-autopilot' }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* best effort */ } }
+    }
+    seen = now;
+  }
+  const drawAlerts = () => { const b = $('#btn-alerts'); b.textContent = alertsOn() ? 'Alerts on' : 'Alerts off'; };
+
   async function refresh() {
     state = await api('/state');
     const s = state.status;
+    alertChanges(s);
+    drawAlerts();
     const li = s.login.linkedin;
     $('#statusbar').replaceChildren(
       h('span', {}, 'Today: ', h('b', {}, `${s.appliedToday}/${s.dailyLimit}`), ' applied'),
@@ -285,7 +303,15 @@
     if (state.status.paused && !state.status.hasProfile) return toast('Upload your CV first');
     await api('/pause', { method: 'POST', body: { paused: !state.status.paused } }); render();
   });
+  $('#btn-alerts').addEventListener('click', async () => {
+    if (!('Notification' in window)) return toast('This browser does not support notifications');
+    if (alertsOn()) { localStorage.setItem('alerts', 'off'); drawAlerts(); return toast('Alerts off'); }
+    if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') return toast('Notifications were not allowed');
+    localStorage.setItem('alerts', 'on'); drawAlerts(); toast('Alerts on: you will be notified about new matching jobs, even when this tab is in the background.');
+  });
   render().catch((e) => toast(e.message));
+  // Keep the status (and alerts) up to date even when the tab is in the background
+  setInterval(() => { if (document.visibilityState !== 'visible') refresh().catch(() => {}); }, 60000);
   // Light auto-refresh on read-only tabs (never while a form is being edited)
   setInterval(() => { if (['approve', 'queue', 'applied', 'log'].includes(tab) && document.visibilityState === 'visible') render().catch(() => {}); }, 20000);
 })();

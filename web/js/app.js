@@ -44,7 +44,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false,
+    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0,
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
@@ -110,6 +110,7 @@ function tick() {
   autoApprove();
   notifyDue();
   notifyStudy();
+  autoCheck();
 }
 
 function autoApprove() {
@@ -122,6 +123,27 @@ function autoApprove() {
     }
   }
   if (n) { save(); if (['jobs', 'home'].includes(route().name)) render(); }
+}
+
+// Tell the user about new matching jobs right away: applying early gets more attention.
+async function alertNewJobs(fresh) {
+  const best = [...fresh].sort((a, b) => b.score - a.score)[0];
+  const text = `${fresh.length} new job${fresh.length === 1 ? '' : 's'} match your CV. Best: ${best.title} at ${best.company || 'a company'} (${best.score}%).`;
+  toast(text);
+  if (!state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg) await reg.showNotification('New jobs for you', { body: text, tag: 'new-jobs', icon: 'icons/icon-192.png', data: { url: './#jobs/new' } });
+    else new Notification('New jobs for you', { body: text });
+  } catch { /* best effort */ }
+}
+
+// Automatic checks while the app is open (Settings > Alerts). Each check uses API calls from the user's own quota.
+function autoCheck() {
+  const m = state.settings.autoCheckMin;
+  if (!m || searching) return;
+  if (state.lastSearchAt && Date.now() - Date.parse(state.lastSearchAt) < m * 60000) return;
+  runSearch({ auto: true });
 }
 
 async function notifyStudy() {
@@ -227,19 +249,21 @@ function weeklyChart(rows) {
 
 // ---------- Search ----------
 let searching = false;
-async function runSearch() {
+async function runSearch({ auto = false } = {}) {
   if (searching) return;
+  if (auto && (!state.profile || !plan().canSearch)) return;
   if (!state.profile) return toast('Upload your CV first');
   if (!plan().canSearch) { toast('Your free trial has ended. Subscribe to keep searching.'); return go('#plan'); }
   const s = state.settings;
   const providers = Object.entries(PROVIDERS).filter(([id, p]) => s.sources[id] && p.ready(state.keys));
-  if (!providers.length) { toast('Add a free API key under Settings → Job sources first'); return go('#settings'); }
+  if (!providers.length) { if (auto) return; toast('Add a free API key under Settings → Job sources first'); return go('#settings'); }
   const kws = keywords();
   if (!kws.length) return toast('Add at least one job title under Settings');
   const calls = providers.length * kws.length * s.locations.length;
   searching = true;
   const btn = $('#btn-search'); if (btn) { btn.disabled = true; btn.textContent = 'Searching…'; }
   let added = 0, found = 0, done = 0;
+  const fresh = [];
   const errors = new Set();
   const known = new Map(jobs().map((j) => [j.key, j]));
   try {
@@ -257,6 +281,7 @@ async function runSearch() {
               Object.assign(job, scoreJob(job, state.profile, kws));
               job.status = job.score >= s.minScore ? 'new' : 'low_match';
               state.jobs[id] = job; known.set(key, job); added++;
+              if (job.status === 'new') fresh.push(job);
             }
           } catch (e) {
             errors.add(e.message);
@@ -271,7 +296,8 @@ async function runSearch() {
     searching = false;
     state.lastSearchAt = new Date().toISOString();
     await saveNow();
-    toast(errors.size && !found ? [...errors][0] : `Found ${found} jobs, ${added} new.${errors.size ? ` Some searches failed: ${[...errors][0]}` : ''}`);
+    if (!auto) toast(errors.size && !found ? [...errors][0] : `Found ${found} jobs, ${added} new.${errors.size ? ` Some searches failed: ${[...errors][0]}` : ''}`);
+    if (auto && fresh.length) alertNewJobs(fresh);
     render();
   }
 }
@@ -706,6 +732,13 @@ function viewSettings() {
     s.notifications = e.target.checked;
   } }), ' Show reminders as notifications while the app is open');
 
+  const cost = h('div', { class: 'help' });
+  const drawCost = () => {
+    const per = Math.max(1, (s.keywords.length || keywords().length || 1) * s.locations.length);
+    cost.textContent = s.autoCheckMin ? `About ${per} API calls per check, up to ${Math.round(per * (24 * 60 / s.autoCheckMin))} a day. Free API plans have monthly limits; choose a longer interval or fewer cities if you hit them.` : '';
+  };
+  drawCost();
+
   return [
     h('h2', {}, 'Settings'),
     h('div', { class: 'card' }, h('h3', {}, 'Search'),
@@ -722,6 +755,12 @@ function viewSettings() {
         num(s, 'dailyGoal', 'Daily application goal', '1 to 50', { min: 1, max: 50 }),
         num(s, 'followUpDays', 'Follow-up reminder after (days)', null, { min: 1, max: 60 })),
       notifyBox),
+    h('div', { class: 'card' }, h('h3', {}, 'New job alerts'),
+      h('p', { class: 'muted small' }, 'Recruiters often look at the first applicants. With alerts on, the app checks for new jobs by itself and tells you as soon as a good match appears.'),
+      h('label', { class: 'f' }, h('span', {}, 'Check for new jobs'), h('select', { 'aria-label': 'Check for new jobs', onchange: (e) => { s.autoCheckMin = Number(e.target.value); drawCost(); } },
+        [[0, 'Off (only when I press Search)'], [30, 'Every 30 minutes'], [60, 'Every hour'], [180, 'Every 3 hours'], [360, 'Every 6 hours']].map(([v, label]) => h('option', { value: v, selected: s.autoCheckMin === v }, label)))),
+      cost,
+      h('p', { class: 'muted small' }, 'Checks run while the app is open or installed and running in the background (phones may pause it). Turn on notifications above to get an alert. For fully automatic applying, use the desktop tool.')),
     h('div', { class: 'card' }, h('h3', {}, 'Job sources'),
       h('p', { class: 'muted small' }, 'Each source needs your own free API key. Keys are stored only on this device (encrypted if you set a password).'),
       srcBox('jsearch'), txt(k, 'rapidApiKey', 'RapidAPI key (JSearch)', { type: 'password', autocomplete: 'off' }),
@@ -743,6 +782,7 @@ function viewSettings() {
 
 function validateSettings(s, k, a) {
   if (!s.locations.length) return 'Add at least one location';
+  if (![0, 30, 60, 180, 360].includes(s.autoCheckMin)) return 'Choose how often to check for new jobs';
   if (s.locations.length > 20 || s.keywords.length > 15) return 'Too many locations or keywords';
   if (!Number.isInteger(s.minScore) || s.minScore < 0 || s.minScore > 100) return 'Minimum match score must be 0–100';
   if (!Number.isInteger(s.dailyGoal) || s.dailyGoal < 1 || s.dailyGoal > 50) return 'Daily goal must be 1–50';
@@ -913,6 +953,8 @@ new MutationObserver(() => {
 // ---------- service worker (offline + install) ----------
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // A tapped notification asks the open app to show the right page (only in-app hashes are accepted)
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open' && /^#[a-z/]+$/.test(e.data.hash)) location.hash = e.data.hash; });
 }
 
 boot().catch((e) => { document.body.textContent = `Could not start: ${e.message}`; });

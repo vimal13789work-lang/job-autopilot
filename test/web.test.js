@@ -254,3 +254,28 @@ test('works offline after the first visit (PWA)', async () => {
   await page.waitForSelector('.hero', { timeout: 10000 });
   await ctx.close();
 });
+
+test('new job alerts: automatic checks find new matches and notify', async () => {
+  const { ctx, page, errors, calls } = await freshPage();
+  await uploadCv(page, 'cv.pdf');
+  // Settings: alert interval is validated and saved
+  await page.goto(`${base}#settings`);
+  await page.selectOption('select[aria-label="Check for new jobs"]', '30');
+  assert.match(await page.locator('#view').innerText(), /API calls per check/);
+  await page.evaluate(() => {
+    const s = window.__ja.state;
+    s.keys.rapidApiKey = 'test-key'; s.settings.sources = { jsearch: true, adzuna: false };
+    s.settings.locations = ['Noida']; s.settings.autoCheckMin = 30; s.lastSearchAt = new Date(Date.now() - 31 * 60000).toISOString();
+  });
+  await page.goto(`${base}#home`);
+  await page.evaluate(() => window.__ja.tick());
+  await page.waitForSelector('#toast:has-text("match your CV")');
+  assert.ok(calls.length >= 1, 'searched automatically');
+  // Not again before the interval has passed
+  const n = calls.length;
+  await page.evaluate(() => window.__ja.tick());
+  await page.waitForTimeout(300);
+  assert.strictEqual(calls.length, n);
+  assert.deepStrictEqual(errors, []);
+  await ctx.close();
+});

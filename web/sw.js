@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so the app opens offline.
 // It never caches or touches API requests (those go straight to the network).
-const VERSION = 'ja-v5';
+const VERSION = 'ja-v6';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/config.js', 'js/licensing.js', 'js/core/license.js', 'js/core/admin.js', 'js/core/courses.js', 'js/data/courses.js', 'js/data/paths.js', 'js/data/interview.js', 'js/core/learning.js', 'js/db.js', 'js/search.js', 'js/cv-reader.js',
@@ -28,5 +28,10 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => (list[0] ? list[0].focus() : self.clients.openWindow('./#home'))));
+  const target = typeof e.notification.data?.url === 'string' && e.notification.data.url.startsWith('./#') ? e.notification.data.url : './#home';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
+    if (!list[0]) return self.clients.openWindow(target);
+    list[0].postMessage({ type: 'open', hash: target.slice(2) });
+    return list[0].focus();
+  }));
 });
