@@ -42,7 +42,7 @@ test('ranking puts skill-gap courses first, then strengths', async () => {
 });
 
 test('Skill Hub page shows personalised sections and filters', async () => {
-  const srv = createServer().listen(0, '127.0.0.1');
+  const srv = createServer({ licensing: false }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.on('listening', r));
   const browser = await require('playwright').chromium.launch();
   try {
@@ -115,7 +115,7 @@ test('learning paths, streaks, demand and interview data are consistent', async 
 });
 
 test('Skill Hub: paths, progress, certificates, Hindi filter and interview prep in the browser', async () => {
-  const srv = createServer().listen(0, '127.0.0.1');
+  const srv = createServer({ licensing: false }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.on('listening', r));
   const browser = await require('playwright').chromium.launch();
   try {

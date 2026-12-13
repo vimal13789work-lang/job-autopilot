@@ -124,7 +124,7 @@ function fakeFirebase() {
 
 let srv, browser, base;
 test.before(async () => {
-  srv = createServer().listen(0, '127.0.0.1');
+  srv = createServer({ licensing: false }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.on('listening', r));
   base = `http://127.0.0.1:${srv.address().port}/`;
   browser = await require('playwright').chromium.launch();

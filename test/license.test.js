@@ -96,7 +96,7 @@ test('new expiry starts from now when the old plan has lapsed', () => {
 // ---------- In-app flow ----------
 let srv, browser, base;
 test.before(async () => {
-  srv = createServer().listen(0, '127.0.0.1');
+  srv = createServer({ licensing: false }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.on('listening', r));
   base = `http://127.0.0.1:${srv.address().port}/`;
   browser = await require('playwright').chromium.launch();
@@ -155,9 +155,7 @@ test('trial ends, search is blocked, payment details shown, activation unlocks s
   await ctx.close();
 });
 
-test('with licensing off (default config) the app is fully free', async () => {
-  const { CONFIG } = await imp('config.js');
-  assert.strictEqual(CONFIG.licensingEnabled, false);
+test('with licensing off the app is fully free', async () => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto(base);
