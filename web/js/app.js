@@ -20,6 +20,7 @@ import {
   certStatus, certsForLinkedIn, learningCsv, monthlyReport, qKey, practiceStats, searchQuestions, mockSet, weakSkills, starText,
   PREP_CHECKLIST, interviewCountdown, upcomingInterviews, nextAction, WEEKDAYS, FORMATS,
 } from './core/hub.js';
+import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
 // ---------- tiny DOM helper ----------
@@ -57,7 +58,7 @@ const DEFAULT_STATE = () => ({
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
-  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '',
+  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false,
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -184,8 +185,11 @@ function route() {
 }
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 
+let lastHash = null;
 function render() {
   const r = route();
+  const pageChanged = location.hash !== lastHash;
+  lastHash = location.hash;
   for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs') || (r.name === 'skills' && a.dataset.route === 'hub'));
   const due = dueReminders(jobs(), { followUpDays: state.settings.followUpDays }).length;
   $('#nav-badge').textContent = due || '';
@@ -193,8 +197,16 @@ function render() {
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
   const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
-  window.scrollTo(0, 0);
+  if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
 }
+
+// Offline notice (searching and plan checks need the internet; everything else works offline)
+const offlineBar = h('div', { class: 'offline', role: 'status', hidden: true }, 'You are offline. Your data is safe on this device; searching needs the internet.');
+document.body.append(offlineBar);
+const showOnline = () => { offlineBar.hidden = navigator.onLine !== false; };
+window.addEventListener('online', showOnline);
+window.addEventListener('offline', showOnline);
+showOnline();
 
 // ---------- Home / dashboard ----------
 function announcementBanner() {
@@ -216,11 +228,35 @@ async function refreshAnnouncement() {
   } catch { /* offline: keep the last one */ }
 }
 
+function setupCard() {
+  const steps = setupSteps(state, { providersReady: Object.entries(PROVIDERS).some(([id, p]) => state.settings.sources[id] && p.ready(state.keys)) });
+  const left = steps.filter((x) => !x.done).length;
+  if (!left || state.setupHidden) return null;
+  return h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, `Getting started (${steps.length - left}/${steps.length})`),
+    state.profile && h('button', { class: 'ghost sm', onclick: () => { state.setupHidden = true; save(); render(); } }, 'Hide')),
+  h('ol', { class: 'setup' }, steps.map((x) => h('li', { class: x.done ? 'done' : '' }, x.done ? `✓ ${x.text}` : h('a', { href: x.href }, x.text)))));
+}
+
+function homeLearning() {
+  const L = state.learning;
+  const today = L.log[dayKey()] || 0;
+  const started = allCourses().filter((c) => L.courses[c.id]?.status === 'started');
+  const soon = upcomingWeek(upcomingInterviews(L.interviews || [], jobs()));
+  return [
+    soon.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Interviews this week'),
+      h('ul', { class: 'list' }, soon.map((iv) => h('li', {}, h('b', {}, iv.company || 'Interview'), iv.role ? ` · ${iv.role}` : '', ` · ${fmtDate(iv.at)}`))),
+      h('a', { href: '#hub', onclick: () => { hub.tab = 'interview'; } }, 'Prepare in the Skill Hub →')),
+    h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, 'Learning'), h('a', { href: '#hub' }, 'Skill Hub →')),
+      h('div', { class: 'small' }, `Today ${today}/${L.goalMinutes} min · ${streak(L.log, L.goalMinutes)} day streak 🔥`),
+      started.length ? h('div', { class: 'small muted' }, `In progress: ${started.slice(0, 3).map((c) => c.title).join(', ')}`) : h('div', { class: 'small muted' }, 'Start a course for the skills your jobs ask for.')),
+  ];
+}
+
 function viewHome() {
   if (!state.profile) {
     return [announcementBanner(), h('div', { class: 'card hero' }, h('h2', {}, 'Welcome to Job Autopilot'),
       h('p', {}, 'Upload your CV to get started. It is read on this device and never uploaded anywhere.'),
-      h('button', { onclick: () => go('#cv') }, 'Upload CV'))];
+      h('button', { onclick: () => go('#cv') }, 'Upload CV')), setupCard()];
   }
   const { rows, totals } = weeklyStats(jobs());
   const today = appliedOn(jobs());
@@ -246,6 +282,8 @@ function viewHome() {
         r.kind === 'follow_up' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].followedUpAt = new Date().toISOString(); save(); render(); } }, 'Done'),
         r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].reminderDone = true; save(); render(); } }, 'Done'))))
         : h('div', { class: 'muted' }, 'Nothing due. Follow-up reminders appear automatically after an application gets no reply.')),
+    setupCard(),
+    homeLearning(),
     h('div', { class: 'card' }, h('h3', {}, 'Last 8 weeks'), weeklyChart(rows),
       h('div', { class: 'legend' }, h('span', { class: 'sw found' }), 'Found', h('span', { class: 'sw applied' }), 'Applied', h('span', { class: 'sw interviews' }), 'Interviews')),
     state.lastSearchAt && h('div', { class: 'muted small' }, `Last search: ${fmtDate(state.lastSearchAt)}`),
@@ -333,11 +371,21 @@ async function runSearch({ auto = false } = {}) {
 // ---------- Jobs ----------
 const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['low_match', 'Low match'], ['closed', 'Closed'], ['all', 'All']];
 
+const jobsUi = { q: '', sort: 'score' };
 function viewJobs(filter) {
   filter = FILTERS.some(([f]) => f === filter) ? filter : 'new';
   const all = jobs();
   const match = (j) => filter === 'all' || (filter === 'closed' ? ['rejected', 'dismissed'].includes(j.status) : j.status === filter);
-  const list = all.filter(match).sort((a, b) => (filter === 'applied' ? (b.appliedAt || '').localeCompare(a.appliedAt || '') : b.score - a.score));
+  const inTab = all.filter(match);
+  const list = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter);
+  const listBox = h('div', {});
+  const drawList = () => {
+    const shown = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter);
+    listBox.replaceChildren(...(shown.length ? shown.map(jobCard) : [h('div', { class: 'empty' }, jobsUi.q ? 'No jobs match your search.' : all.length ? 'Nothing here.' : 'No jobs yet. Press "Search jobs" or add one manually below.')]));
+  };
+  drawList();
+  const search = h('input', { type: 'search', placeholder: 'Search title, company, city or skill', value: jobsUi.q, 'aria-label': 'Search jobs' });
+  search.addEventListener('input', () => { jobsUi.q = search.value.slice(0, 80); drawList(); });
   const count = (f) => all.filter((j) => (f === 'all' ? true : f === 'closed' ? ['rejected', 'dismissed'].includes(j.status) : j.status === f)).length;
   const s = state.settings;
   return [
@@ -346,10 +394,13 @@ function viewJobs(filter) {
     filter === 'new' && h('div', { class: 'muted small' }, s.approveMode === 'auto'
       ? `Auto-approve is on: jobs move to "Ready to apply" after ${delayText(s.autoApproveDelaySec)} unless you dismiss them.`
       : 'Approve the jobs you want; they move to "Ready to apply".'),
-    filter === 'new' && list.length > 1 && h('button', { class: 'ghost', onclick: () => { for (const j of list) { j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'user'; } save(); render(); } }, 'Approve all'),
+    filter === 'new' && list.length > 1 && !jobsUi.q && h('button', { class: 'ghost', onclick: () => { for (const j of list) { j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'user'; } save(); render(); } }, 'Approve all'),
     filter === 'shortlisted' && h('div', { class: 'muted small' }, `Applied today: ${appliedOn(all)}/${s.dailyGoal}. Open each listing, apply on the site, then press "Mark applied".`),
-    list.length ? list.map(jobCard) : h('div', { class: 'empty' }, all.length ? 'Nothing here.' : 'No jobs yet. Press "Search jobs" or add one manually below.'),
+    inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
+      h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t)))),
+    listBox,
     manualAddCard(),
+    all.length > 0 && h('button', { class: 'ghost', onclick: () => download(`job-tracker-${dayKey()}.csv`, jobsCsv(sortJobs(all, 'newest'), STATUS), 'text/csv') }, 'Download tracker (CSV)'),
   ];
 }
 
@@ -422,6 +473,8 @@ function viewJob(id) {
   const notes = h('textarea', { rows: 3, placeholder: 'Notes (recruiter name, salary discussed, next steps…)', 'aria-label': 'Notes', oninput: (e) => { j.notes = e.target.value.slice(0, 4000); save(); } });
   notes.value = j.notes || '';
   const desc = h('div', { class: 'desc' }); desc.textContent = j.description || 'No description available.';
+  const before = companyHistory(jobs(), j);
+  const learn = coursesForSkills(j.missing || [], allCourses(), rankCourses(allCourses(), { profileSkills: state.profile?.skills || [] }));
   return [
     h('a', { href: '#jobs', class: 'back' }, '← Jobs'),
     h('div', { class: 'card' },
@@ -431,7 +484,15 @@ function viewJob(id) {
         j.status === 'new' && h('button', { onclick: () => { setStatus(j, 'shortlisted'); render(); } }, 'Approve'),
         ['shortlisted', 'new'].includes(j.status) && h('button', { onclick: () => { setStatus(j, 'applied'); render(); } }, 'Mark applied'),
         j.status === 'applied' && !j.followedUpAt && h('button', { class: 'ghost', onclick: () => { j.followedUpAt = new Date().toISOString(); save(); render(); } }, 'Followed up')),
-      j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.followedUpAt ? ` · followed up ${fmtDay(j.followedUpAt)}` : ''}`)),
+      j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.followedUpAt ? ` · followed up ${fmtDay(j.followedUpAt)}` : ''}`),
+      before.length > 0 && h('div', { class: 'small why' }, `You have ${before.length} other application(s) at ${j.company}: ${before.slice(0, 3).map((b) => `${b.title} (${STATUS[b.status] || b.status})`).join(', ')}`),
+      h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details')),
+    learn.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Close the gaps for this job'),
+      h('ul', { class: 'list' }, learn.map(({ skill, course }) => h('li', {}, h('b', {}, skill), ': ',
+        course ? [link(course.url, course.title), ` (${course.cost === 'free' ? 'free' : 'paid'}${course.hours ? `, ~${course.hours} h` : ''}) `,
+          state.learning.courses[course.id] ? h('span', { class: 'chip' }, 'Tracking') : h('button', { class: 'ghost sm', onclick: () => { state.learning.courses[course.id] = { status: 'started', at: new Date().toISOString() }; save(); render(); toast('Added to My progress in the Skill Hub'); } }, 'Start')]
+          : 'no course listed yet'))),
+      h('button', { class: 'ghost sm', onclick: () => { hub.tab = 'interview'; hub.iq = ''; go('#hub'); } }, 'Practise interview questions')),
     h('div', { class: 'card' }, h('h3', {}, 'Tailor your CV for this job'),
       h('div', { class: 'meter' }, h('div', { class: 'meter-fill', style: null, 'data-pct': t.coverage }), h('span', {}, `${t.coverage}% of the skills this job asks for are in your CV`)),
       h('ul', { class: 'list tips' }, t.suggestions.map((sg) => h('li', { class: `tip ${sg.type}` }, sg.text)))),

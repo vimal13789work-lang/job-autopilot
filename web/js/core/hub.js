@@ -1,6 +1,7 @@
 // Skill Hub extras: pure functions (no DOM), shared by the web app and tested in Node.
 import { dayKey, streak } from './learning.js';
 import { SKILLS } from './skills.js';
+import { csvCell } from './tracker.js';
 
 const DAY = 86400000;
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -187,11 +188,6 @@ export function certsForLinkedIn(certs) {
 }
 
 // ---------- Reports ----------
-const csvCell = (v) => {
-  const s = String(v ?? '');
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // stop spreadsheet formula injection
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 export function learningCsv(courses, L) {
   const head = ['Course', 'Provider', 'Status', 'Progress %', 'Minutes logged', 'Your rating', 'Target date', 'Link'];
   const rows = courses.filter((c) => L.courses?.[c.id] || L.courseMinutes?.[c.id] || L.saved?.[c.id]).map((c) => [
