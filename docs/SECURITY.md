@@ -65,11 +65,16 @@ Limits to be aware of: clearing browser data deletes everything (use backups), a
 
 | Asset | Threat | Control |
 |---|---|---|
-| Customer identity | Licence database leak | Firestore stores only `sha256("job-autopilot:" + email)`, plan and expiry. No email, name or phone is stored online. |
-| Licence records | Forged or edited licences | Firestore rules deny every write from the internet; only the owner's admin script (service account, kept on the owner's laptop and git-ignored) can create, extend or revoke. |
-| Licence records | Enumeration | Rules allow `get` of a single document whose id is a 64-character hex hash, and deny `list`. |
+| Public licence check | Leak of who subscribed | The record the app reads (`licenses/{hash}`) holds only `sha256("job-autopilot:" + email)`, plan and expiry. |
+| Customer billing data (email, amount, payer UPI ID, transaction ID, times) | Read by outsiders | Stored in `grants` and `payments`, which the rules let only admins read. Admin = signed in with Firebase Authentication, **verified email**, and either the owner email in the rules or listed in `admins/` (which only the owner can change). |
+| Admin page | Discovered by users | Not linked anywhere and loaded only on `#admin`; but hiding is not the control: without an admin token every read and write is refused by the rules. |
+| Licence records | Forged or edited licences | Only admins (or the owner's service-account script) can write; the rules check field names, plan values and server timestamps. |
+| Subscription history | Tampering or cover-up | `grants` is append-only (update and delete denied); each record carries the server time and the admin's email, enforced by the rules. |
+| Payment requests | Fake "I have paid" requests | Anyone may send one (validated: 12-digit UTR, sizes, status `pending`), but it activates nothing. Admins match the UTR in their bank app; reused UTRs are flagged. Customers cannot read requests back. |
+| Admin sessions | Token theft | Tokens are kept in memory only (never in storage or cookies); closing the tab signs out. Strict CSP blocks injected scripts. |
+| Licence records | Enumeration | Public `get` only for a 64-character hex id; `list` is admin-only. |
 | Admin key | Leak through the repository | `*service-account*.json` is git-ignored; the script warns if the key file is readable by other users. |
-| Web key | Use from other sites | The Firebase web key is public by design; restrict it to `https://jobs.privacy360.online/*` and the Cloud Firestore API (see DEPLOY.md). |
+| Web key | Use from other sites | The Firebase web key is public by design; restrict it to `https://jobs.privacy360.online/*` and the Firestore, Identity Toolkit and Token Service APIs (see DEPLOY.md). |
 | Users' data | Locked behind a paywall | An expired plan only blocks new searches. Saved jobs, notes, reminders and backups always stay available. |
 
 Limits: the licence check runs in the browser, so it can be bypassed by someone editing their own copy of the code, and the trial is counted per device.

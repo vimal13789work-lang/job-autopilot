@@ -5,9 +5,9 @@ This guide puts the web app live at **https://jobs.privacy360.online** on Cloudf
 ```mermaid
 flowchart LR
   U["User's phone"] -- "app files" --> CF["Cloudflare Pages<br/>jobs.privacy360.online"]
-  U -- "UPI payment<br/>(email in note)" --> OWNER["Owner's UPI app"]
-  OWNER -- "payment alert" --> ADMIN["Owner's laptop<br/>npm run license -- grant"]
-  ADMIN -- "service account" --> FS[("Firestore<br/>licenses/{hash}")]
+  U -- "UPI payment" --> OWNER["Owner's UPI app"]
+  U -- "I have paid: email + UTR" --> FS[("Firestore")]
+  ADMIN["Admin page #admin<br/>(signed-in admins only)"] -- "approve, give plans,<br/>customers, history" --> FS
   U -- "read one licence by hash" --> FS
 ```
 
@@ -26,12 +26,14 @@ Sign in to the Firebase console with **vimal13789.work@gmail.com**.
 
 1. **Create a project** at <https://console.firebase.google.com> (for example `job-autopilot-licences`). Analytics is not needed. The project stays on the free **Spark** plan.
 2. **Create the database:** *Build → Firestore Database → Create database* → **production mode** → location **asia-south1 (Mumbai)**.
-3. **Set the rules:** open the *Rules* tab, replace everything with the contents of [`firebase/firestore.rules`](../firebase/firestore.rules), and press **Publish**. These rules let anyone read one licence by its exact hash, block listing, and block all writes from the internet.
+3. **Set the rules:** open the *Rules* tab, replace everything with the contents of [`firebase/firestore.rules`](../firebase/firestore.rules), and press **Publish**. These rules are what protect the admin data: anyone may read one licence by its exact hash and send an "I have paid" request; everything else (customers, payments, history, admins) is readable only by signed-in admins with a verified email.
+   - Check them once in the *Rules Playground* (Rules tab): an unauthenticated `get` on `/grants/x` must be **denied**, and a `get` on `/licenses/<64 hex characters>` **allowed**.
 4. **Get the web settings:** *Project settings → General → Your apps → Add app → Web*. Copy `projectId` and `apiKey`.
 5. **Restrict the web key** (recommended): in Google Cloud Console → *APIs & Services → Credentials*, open the browser key and set
    - *Application restrictions:* **Websites**, add `https://jobs.privacy360.online/*`
-   - *API restrictions:* **Cloud Firestore API** only.
-6. **Create the admin key:** *Project settings → Service accounts → Generate new private key*. Save the file as `firebase-service-account.json` in your local `job-autopilot` folder. It is git-ignored. **Never upload, share or commit this file**: it can change licences. On macOS/Linux run `chmod 600 firebase-service-account.json`.
+   - *API restrictions:* **Cloud Firestore API**, **Identity Toolkit API** and **Token Service API** (the last two are for admin sign-in).
+6. **Turn on admin sign-in:** *Build → Authentication → Get started → Sign-in method → Email/Password → Enable* (leave "Email link" off). Then *Users → Add user*: **vimal13789.work@gmail.com** with a strong password you do not use anywhere else. The owner email is written in both `firebase/firestore.rules` and `web/js/config.js` (`ownerEmail`); change both together if it ever changes.
+7. **Optional, command-line admin key:** only needed for `npm run license`. *Project settings → Service accounts → Generate new private key*. Save the file as `firebase-service-account.json` in your local `job-autopilot` folder. It is git-ignored. **Never upload, share or commit this file**: it can change licences. On macOS/Linux run `chmod 600 firebase-service-account.json`.
 
 ## 2. App settings
 
@@ -42,6 +44,7 @@ export const CONFIG = {
   licensingEnabled: true,
   firebaseProjectId: 'job-autopilot-licences',   // from step 1.4
   firebaseApiKey: 'AIza...',                     // from step 1.4 (public by design)
+  ownerEmail: 'vimal13789.work@gmail.com',       // owner of the admin page
   priceInr: 9,
   planDays: 30,
   trialDays: 7,
@@ -67,21 +70,34 @@ The file [`web/_headers`](../web/_headers) makes Cloudflare send strict security
 
 > The GitHub Pages workflow in `.github/workflows/pages.yml` is an alternative host. If you use Cloudflare, you can leave GitHub Pages switched off.
 
-## 4. Selling a plan
+## 4. Selling a plan: the admin page
 
-1. The customer opens **Plan** in the app and taps **Pay ₹9 with UPI**. Their UPI app opens with the amount and a note containing their email.
-2. You receive the payment (for example, a MacroDroid alert from your UPI app's notification).
-3. On your laptop, in the project folder:
+Open **https://jobs.privacy360.online/#admin** and sign in. There is no link to it anywhere in the app; bookmark it. The first time, use **Verify your email** (or **Forgot password**) so the account is verified; the rules refuse unverified accounts.
+
+1. The customer opens **Plan**, taps **Pay ₹9 with UPI**, then fills **Already paid?** with their email, the 12-digit UPI transaction ID (UTR) and, optionally, the UPI ID they paid from.
+2. On the admin page, **Requests** lists it with the amount, UTR, payer UPI ID and the time it arrived. Find the same UTR in your bank or UPI app, choose the plan length and press **Approve** (or **Reject**). If a UTR was already used before, the page warns you.
+3. The customer presses **Activate** (or just reopens the app) and the plan is on.
+
+| Tab | What it does |
+|---|---|
+| Overview | Active subscribers (and how many are free), requests waiting, money earned this month and in total, plans ending in 5 days |
+| Requests | "I have paid" requests to approve or reject; recently handled ones |
+| Give plan | Give or extend a plan by email: 1, 2, 3 or 6 months, 1 year or lifetime; paid by UPI, paid another way, or free for family and friends; amount, payer UPI ID, reference and a note. Also **Check** and **End plan** |
+| Customers | Every customer: active or not, plan, end date, total paid, last payment date and time, UPI ID; searchable |
+| History | Every plan given, extended or ended, with date, time and which admin did it; cannot be edited; **Download CSV** for accounts |
+| Admins | The owner adds or removes admins. Add their email here, then create their login under *Authentication → Users*; they verify their email on first sign-in |
+
+**What is stored in Firestore:** for customers who pay or are given a plan, their email, plan, amount, the UPI ID they paid from and the transaction reference, with dates and times. Only admins can read it. The public licence record the app checks still holds only a hash and an expiry date. CVs, job data and API keys never leave the user's device.
+
+The command line still works if you prefer it (with the key from step 1.7); it also adds the change to the history:
 
    ```bash
-   npm run license -- grant customer@example.com 30    # 30 days; extends an active plan
+   npm run license -- grant customer@example.com 30 9  # 30 days, ₹9 received; extends an active plan
    npm run license -- check customer@example.com
    npm run license -- revoke customer@example.com
    ```
 
-4. The customer presses **Activate** (or just reopens the app) and the plan is on.
 
-Only `sha256("job-autopilot:" + email)` and the expiry date are stored in Firestore. Customer emails, names and phone numbers are never stored online.
 
 ## 5. What happens for users
 
@@ -96,3 +112,5 @@ Only `sha256("job-autopilot:" + email)` and the expiry date are stored in Firest
 - The app runs entirely in the browser and its code is public, so a determined programmer could remove the licence check from their own copy. This keeps honest users honest; it is not DRM. A server-side check (for example a Cloudflare Worker) could be added later if needed.
 - The free trial is counted on the device, so clearing browser data restarts it.
 - Anyone who knows a customer's exact email could compute its hash and see whether it has an active plan (but not who the customer is from the hash alone).
+- Anyone can send an "I have paid" request, so always match the UTR and amount in your bank app before approving. Requests never activate anything by themselves.
+- Admin sessions are kept in memory only: closing the tab signs you out. Use a strong, unique password for admin accounts.

@@ -57,10 +57,12 @@ test('admin script: signed token, grant extends an active plan, check and revoke
 
   const store = new Map();
   const calls = [];
+  const history = [];
   const fetchImpl = async (url, opts = {}) => {
     calls.push({ url, method: opts.method || 'GET', auth: opts.headers?.Authorization });
     const json = (status, body) => ({ ok: status < 300, status, json: async () => body });
     if (url === 'https://oauth2.googleapis.com/token') return json(200, { access_token: 'tok' });
+    if (url.endsWith('/documents/grants') && opts.method === 'POST') { history.push(JSON.parse(opts.body).fields); return json(200, {}); }
     const id = url.split('/licenses/')[1];
     if (opts.method === 'PATCH') { store.set(id, JSON.parse(opts.body)); return json(200, {}); }
     if (opts.method === 'DELETE') { store.delete(id); return json(200, {}); }
@@ -72,13 +74,15 @@ test('admin script: signed token, grant extends an active plan, check and revoke
   const id = admin.emailHash('buyer@example.com');
   const first = Date.parse(store.get(id).fields.expiresAt.timestampValue);
   assert.ok(Math.abs(first - (Date.now() + 30 * DAY)) < 60000);
-  assert.ok(!JSON.stringify([...store.values()]).includes('buyer'), 'no email stored');
+  assert.ok(!JSON.stringify([...store.values()]).includes('buyer'), 'no email in the public licence document');
+  assert.strictEqual(history.at(-1).email.stringValue, 'buyer@example.com', 'admin-only history records the grant');
   await admin.run(['grant', 'buyer@example.com', '30'], { fetchImpl, log, sa });
   assert.ok(Math.abs(Date.parse(store.get(id).fields.expiresAt.timestampValue) - (first + 30 * DAY)) < 60000, 'extends from current expiry');
   await admin.run(['check', 'buyer@example.com'], { fetchImpl, log, sa });
   assert.match(out.at(-1), /ACTIVE/);
   await admin.run(['revoke', 'buyer@example.com'], { fetchImpl, log, sa });
   assert.ok(!store.has(id));
+  assert.deepStrictEqual(history.map((g) => g.plan.stringValue), ['1m', '1m', 'revoked']);
   assert.ok(calls.filter((x) => x.url.includes('firestore')).every((x) => x.auth === 'Bearer tok'));
   assert.strictEqual(await admin.run(['grant', 'not-an-email'], { fetchImpl, log, sa }), 1);
   assert.strictEqual(await admin.run(['grant', 'a@b.co', '0'], { fetchImpl, log, sa }), 1);
@@ -162,9 +166,28 @@ test('with licensing off (default config) the app is fully free', async () => {
   await ctx.close();
 });
 
-test('Firestore rules allow only single-document reads', () => {
+test('Firestore rules: public can only read one licence and send a payment request; the rest is admin-only', () => {
   const rules = fs.readFileSync(path.join(ROOT, 'firebase/firestore.rules'), 'utf8');
-  assert.match(rules, /allow get: if licenseId\.matches\('\^\[a-f0-9\]\{64\}\$'\);/);
-  assert.match(rules, /allow list, create, update, delete: if false;/);
+  const block = (name) => rules.match(new RegExp(`match /${name}/\\{\\w+\\} \\{([\\s\\S]*?)\\n    \\}`))[1];
+  // Admin = signed in, verified email, and the owner or listed in admins/
+  assert.match(rules, /request\.auth\.token\.email_verified == true/);
+  const { CONFIG } = { CONFIG: { ownerEmail: fs.readFileSync(path.join(ROOT, 'web/js/config.js'), 'utf8').match(/ownerEmail: '([^']+)'/)[1] } };
+  assert.ok(rules.includes(`myEmail() == '${CONFIG.ownerEmail}'`), 'owner email in rules matches config.js');
+  // licences: public get by hash only, writes by admins
+  assert.match(block('licenses'), /allow get: if isHash\(id\);/);
+  assert.match(block('licenses'), /allow list, delete: if isAdmin\(\);/);
+  assert.match(block('licenses'), /allow create, update: if isAdmin\(\)/);
+  // history: admins only, never changed
+  assert.match(block('grants'), /allow get, list: if isAdmin\(\);/);
+  assert.match(block('grants'), /allow update, delete: if false;/);
+  // payments: public write is validated and cannot read back
+  assert.match(block('payments'), /allow get, list, delete: if isAdmin\(\);/);
+  assert.match(block('payments'), /allow create, update: if isHash\(id\) && validRequest/);
+  assert.match(rules, /d\.status == 'pending'/);
+  // admins: only the owner manages them
+  assert.match(block('admins'), /allow create: if isOwner\(\)/);
+  assert.match(block('admins'), /allow delete: if isOwner\(\);/);
+  // every read rule is gated: no rule opens reads to everyone
+  assert.doesNotMatch(rules, /allow (read|list)[^;]*: if true/);
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
 });

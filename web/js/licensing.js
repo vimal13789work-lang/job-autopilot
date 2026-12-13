@@ -1,6 +1,7 @@
 // Checks the user's subscription in Firestore. Only a hash of the email is ever sent.
 import { CONFIG } from './config.js';
 import { emailHash, parseLicenseDoc, licenseUrl, isEmail, normalizeEmail } from './core/license.js';
+import { toFields, isUtr, isUpiId } from './core/admin.js';
 
 export { CONFIG };
 
@@ -20,4 +21,28 @@ export async function lookupLicense(email) {
   const lic = parseLicenseDoc(await res.json());
   if (!lic) return { found: false, email: normalizeEmail(email), hash };
   return { found: true, email: normalizeEmail(email), hash, license: { ...lic, checkedAt: new Date().toISOString() } };
+}
+
+// "I have paid": sends the customer's payment details so the owner can verify and activate the plan.
+// Stored in Firestore under payments/{hash}; only the owner and admins can read it.
+export async function submitPaymentRequest({ email, utr, payerUpi }) {
+  if (!isEmail(email)) throw new Error('Enter the email address you want the plan on');
+  if (!isUtr(utr)) throw new Error('The UPI transaction ID (UTR) has 12 digits. Find it in your UPI app under the payment.');
+  if (payerUpi && !isUpiId(payerUpi)) throw new Error('That UPI ID does not look right (example: name@okaxis). You can leave it empty.');
+  if (!/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) throw new Error('Payments are not set up yet');
+  const e = normalizeEmail(email);
+  const root = `projects/${CONFIG.firebaseProjectId}/databases/(default)/documents`;
+  const body = { writes: [{
+    update: { name: `${root}/payments/${await emailHash(e)}`, fields: toFields({ email: e, utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr, days: CONFIG.planDays, status: 'pending' }) },
+    updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],
+  }] };
+  let res;
+  try {
+    res = await fetch(`https://firestore.googleapis.com/v1/${root}:commit?key=${encodeURIComponent(CONFIG.firebaseApiKey)}`, {
+      method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  } catch { throw new Error('Could not send. Check your connection and try again.'); }
+  if (!res.ok) throw new Error(`Could not send (${res.status}). Please try again or contact support.`);
+  return { email: e };
 }

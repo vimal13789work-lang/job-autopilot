@@ -1,15 +1,103 @@
 rules_version = '2';
 
-// Job Autopilot licence store.
-// - Anyone may read ONE licence document by its exact id (a SHA-256 hash), which is how the app checks a plan.
-// - Nobody may list the collection, so licences cannot be enumerated.
-// - Nobody may write from the internet. Only the owner's admin script (service account) changes licences.
+// Job Autopilot subscription store. These rules are the real protection for the admin page.
+//
+//   licenses/{hash}  public: get one plan by its exact hash (how the app checks a plan); admins write
+//   payments/{hash}  public: a customer may send "I have paid" (validated); admins read and handle
+//   grants/{id}      admins only: full subscription history (email, amount, UPI ID, time); append-only
+//   admins/{email}   admins read; only the owner adds or removes admins
+//
+// An admin must sign in with Firebase Authentication AND have a verified email.
+// The owner email below must match ownerEmail in web/js/config.js.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /licenses/{licenseId} {
-      allow get: if licenseId.matches('^[a-f0-9]{64}$');
-      allow list, create, update, delete: if false;
+
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
     }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return verified() && myEmail() == 'vimal13789.work@gmail.com';
+    }
+    function isAdmin() {
+      return isOwner() || (verified() && exists(/databases/$(database)/documents/admins/$(myEmail())));
+    }
+    function isHash(id) {
+      return id.matches('^[a-f0-9]{64}$');
+    }
+    function isEmail(e) {
+      return e is string && e.size() <= 254 && e.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$');
+    }
+    function optStr(d, k, max) {
+      return !(k in d) || (d[k] is string && d[k].size() <= max);
+    }
+    function isPlan(p) {
+      return p in ['1m', '2m', '3m', '6m', '12m', 'lifetime'];
+    }
+
+    match /licenses/{id} {
+      allow get: if isHash(id);
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isHash(id)
+        && request.resource.data.keys().hasOnly(['plan', 'expiresAt', 'updatedAt'])
+        && isPlan(request.resource.data.plan)
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validGrant(d) {
+      return d.keys().hasAll(['email', 'plan', 'source', 'amount', 'expiresAt', 'grantedAt', 'grantedBy'])
+        && d.keys().hasOnly(['email', 'plan', 'source', 'amount', 'expiresAt', 'grantedAt', 'grantedBy', 'payerUpi', 'utr', 'note'])
+        && isEmail(d.email)
+        && (isPlan(d.plan) || d.plan == 'revoked')
+        && d.source in ['upi', 'other', 'free', 'revoke']
+        && d.amount is int && d.amount >= 0 && d.amount <= 1000000
+        && d.expiresAt is timestamp
+        && d.grantedAt == request.time
+        && d.grantedBy == myEmail()
+        && optStr(d, 'payerUpi', 100) && optStr(d, 'utr', 40) && optStr(d, 'note', 200);
+    }
+
+    match /grants/{id} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && validGrant(request.resource.data);
+      allow update, delete: if false; // history is never changed
+    }
+
+    function validRequest(d) {
+      return d.keys().hasAll(['email', 'utr', 'amount', 'days', 'status', 'createdAt'])
+        && d.keys().hasOnly(['email', 'utr', 'payerUpi', 'amount', 'days', 'status', 'createdAt'])
+        && isEmail(d.email)
+        && d.utr is string && d.utr.matches('^[0-9]{12}$')
+        && optStr(d, 'payerUpi', 100)
+        && d.amount is int && d.amount > 0 && d.amount <= 100000
+        && d.days is int && d.days > 0 && d.days <= 366
+        && d.status == 'pending'
+        && d.createdAt == request.time;
+    }
+
+    match /payments/{id} {
+      allow get, list, delete: if isAdmin();
+      // Anyone: send or resend "I have paid" (one request per email hash). Cannot read anything back.
+      allow create, update: if isHash(id) && validRequest(request.resource.data);
+      // Admins: approve or reject a pending request
+      allow update: if isAdmin() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt', 'handledBy'])
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.handledBy == myEmail();
+    }
+
+    match /admins/{email} {
+      allow get, list: if isAdmin();
+      allow create: if isOwner() && isEmail(email) && email == email.lower()
+        && request.resource.data.keys().hasOnly(['addedAt'])
+        && request.resource.data.addedAt == request.time;
+      allow delete: if isOwner();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

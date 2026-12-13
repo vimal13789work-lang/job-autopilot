@@ -8,6 +8,9 @@ export const CONFIG = {
   firebaseProjectId: '',
   firebaseApiKey: '',
 
+  // Owner of the admin page (#admin). Must match the email in firebase/firestore.rules.
+  ownerEmail: 'vimal13789.work@gmail.com',
+
   // Plan and payment
   priceInr: 9,
   planDays: 30,

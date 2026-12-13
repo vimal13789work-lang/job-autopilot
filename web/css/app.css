@@ -158,3 +158,16 @@ code { background: var(--chip); padding: 1px 6px; border-radius: 4px; word-break
 .why { color: var(--accent); }
 .course > * + * { margin-top: 6px; }
 .level-select { width: auto; flex: 0 1 auto; }
+
+/* Admin page */
+.tabs { display: flex; gap: 4px; overflow-x: auto; margin: 4px 0 12px; padding-bottom: 4px; }
+.tabs button { background: var(--chip); color: var(--text); font-weight: 600; white-space: nowrap; padding: 8px 12px; }
+.tabs button.on { background: var(--accent); color: var(--accent-ink); }
+.admin-row { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 4px; }
+.admin-row:first-of-type { border-top: 0; }
+.admin-row.bar { display: flex; }
+.admin-req { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 10px 0; display: grid; gap: 4px; }
+.kv { font-size: 14px; overflow-wrap: anywhere; }
+.chip.ok { background: color-mix(in srgb, var(--ok) 20%, var(--chip)); }
+.chip.bad { background: color-mix(in srgb, var(--bad) 20%, var(--chip)); }
+.banner.small { font-size: 13px; padding: 6px 10px; }

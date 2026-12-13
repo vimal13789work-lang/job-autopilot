@@ -95,6 +95,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 | **CV tailoring** | For each job: coverage %, the employer's exact wording for skills you already have, what to put first, and honest gap notes. |
 | **Cover letters** | Formal or short drafts built only from your real CV data; edit and copy. |
 | **Skill Hub** | Your skill gaps plus 40+ hand-picked free and paid courses (Microsoft, Google, AWS, NVIDIA, Hugging Face, Linux Foundation, IBM, Cisco, Kaggle, NPTEL and more), ranked for your CV: what fills your gaps first, then what levels up your strengths. Each course shows cost, level, effort and the credential you get (certificate, Credly badge, badge or certification exam). |
+| **Subscriptions and admin page** | Optional paid plans (free trial, UPI payment, "I have paid" form). A private admin page (`#admin`, owner and invited admins only, enforced by Firestore rules) to approve payments, give plans of any length (including free and lifetime), see every customer with amount, payer UPI ID and dates, keep an uneditable history and export it to CSV. |
 | **Dashboard** | Applied today vs. goal, totals, response rate and an 8-week chart. |
 | **Reminders** | Automatic follow-up after N days without a reply, interview reminders, custom reminders, optional notifications. |
 | **Password lock** | AES-256-GCM encryption of everything on the device (PBKDF2, 600,000 iterations). |
@@ -232,7 +233,8 @@ job-autopilot/
 │       └── linkedin.js   # LinkedIn search + Easy Apply
 ├── public/               # desktop board UI (HTML, CSS, vanilla JS)
 ├── web/                  # mobile web app (PWA), deployed to GitHub Pages
-│   ├── js/core/          # CV parsing, matching, tailoring, insights, courses, licences, encryption
+│   ├── js/admin*.js      # admin page (loaded only on #admin) and its Firebase access
+│   ├── js/core/          # CV parsing, matching, tailoring, insights, courses, licences, admin logic, encryption
 │   ├── js/data/          # Skill Hub course catalogue
 │   ├── js/db.js          # on-device IndexedDB storage, lock, backups
 │   ├── js/search.js      # job sources (user's own API keys)

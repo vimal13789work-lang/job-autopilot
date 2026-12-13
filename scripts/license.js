@@ -3,7 +3,7 @@
 // Owner tool: activate, extend, check or revoke a customer's subscription in Firestore.
 // Runs on the owner's computer only, using a Firebase service-account key that must never be committed.
 //
-//   npm run license -- grant  customer@example.com 30   # add 30 days (extends an active plan)
+//   npm run license -- grant  customer@example.com 30 9 # add 30 days, ₹9 received (extends an active plan)
 //   npm run license -- check  customer@example.com
 //   npm run license -- revoke customer@example.com
 //
@@ -64,10 +64,22 @@ function newExpiry(current, days, now = Date.now()) {
   return new Date(base + days * DAY).toISOString();
 }
 
+// Adds a record to the subscription history shown on the admin page (grants collection)
+async function addHistory(sa, token, fetchImpl, fields) {
+  const f = {
+    email: { stringValue: fields.email }, plan: { stringValue: fields.plan }, source: { stringValue: fields.source },
+    amount: { integerValue: String(fields.amount || 0) }, expiresAt: { timestampValue: fields.expiresAt },
+    grantedAt: { timestampValue: new Date().toISOString() }, grantedBy: { stringValue: `cli:${sa.client_email}` },
+  };
+  const url = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/grants`;
+  const res = await fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: f }) });
+  if (!res.ok) throw new Error(`Saved the plan, but could not add it to the history (${res.status})`);
+}
+
 async function run(argv, { fetchImpl = fetch, log = console.log, sa: saIn } = {}) {
-  const [cmd, email, daysArg] = argv;
+  const [cmd, email, daysArg, amountArg] = argv;
   if (!['grant', 'check', 'revoke'].includes(cmd) || !isEmail(email)) {
-    log('Usage: npm run license -- grant|check|revoke <email> [days]');
+    log('Usage: npm run license -- grant|check|revoke <email> [days] [amount in rupees]');
     return 1;
   }
   const sa = saIn || loadServiceAccount();
@@ -83,6 +95,7 @@ async function run(argv, { fetchImpl = fetch, log = console.log, sa: saIn } = {}
     if (!current) { log('Nothing to revoke'); return 0; }
     const res = await fetchImpl(docUrl(sa.project_id, hash), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error(`Revoke failed (${res.status})`);
+    await addHistory(sa, token, fetchImpl, { email: normalizeEmail(email), plan: 'revoked', source: 'revoke', amount: 0, expiresAt: new Date().toISOString() });
     log(`Revoked ${normalizeEmail(email)}`);
     return 0;
   }
@@ -92,6 +105,8 @@ async function run(argv, { fetchImpl = fetch, log = console.log, sa: saIn } = {}
   const body = { fields: { plan: { stringValue: days >= 365 ? 'yearly' : 'monthly' }, expiresAt: { timestampValue: expiresAt }, updatedAt: { timestampValue: new Date().toISOString() } } };
   const res = await fetchImpl(docUrl(sa.project_id, hash), { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`Activation failed (${res.status})`);
+  const amount = Number(amountArg ?? 0);
+  await addHistory(sa, token, fetchImpl, { email: normalizeEmail(email), plan: days >= 365 ? '12m' : days >= 180 ? '6m' : days >= 90 ? '3m' : days >= 60 ? '2m' : '1m', source: amount > 0 ? 'other' : 'free', amount: Number.isInteger(amount) && amount > 0 ? amount : 0, expiresAt });
   log(`Activated ${normalizeEmail(email)} until ${expiresAt}`);
   return 0;
 }

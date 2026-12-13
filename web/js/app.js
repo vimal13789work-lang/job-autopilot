@@ -8,7 +8,7 @@ import { skillGap, weeklyStats, dueReminders, appliedOn } from './core/insights.
 import { PROVIDERS, jobKey, safeUrl } from './search.js';
 import { extractText, MAX_CV_BYTES } from './cv-reader.js';
 import { SKILLS } from './core/skills.js';
-import { CONFIG, lookupLicense } from './licensing.js';
+import { CONFIG, lookupLicense, submitPaymentRequest } from './licensing.js';
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
 import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
@@ -146,7 +146,7 @@ function render() {
   $('#nav-badge').textContent = due || '';
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan }[r.name] || viewHome;
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   window.scrollTo(0, 0);
 }
@@ -625,6 +625,26 @@ async function refreshLicense(force) {
   } catch { /* offline: keep the cached licence until it expires */ }
 }
 
+// "I have paid" form: sends email + UPI transaction ID so the owner can verify and activate.
+function paidCard() {
+  const email = h('input', { type: 'email', autocomplete: 'email', placeholder: 'Email for the plan', 'aria-label': 'Plan email', value: state.licenseEmail || '' });
+  const utr = h('input', { type: 'text', inputmode: 'numeric', maxlength: '12', autocomplete: 'off', placeholder: 'UPI transaction ID (12 digits)', 'aria-label': 'UPI transaction ID' });
+  const upi = h('input', { type: 'text', autocomplete: 'off', placeholder: 'UPI ID you paid from (optional)', 'aria-label': 'Your UPI ID' });
+  const msg = h('div', { class: 'note' });
+  const send = h('button', { onclick: async () => {
+    send.disabled = true; msg.textContent = '';
+    try {
+      const r = await submitPaymentRequest({ email: email.value, utr: utr.value, payerUpi: upi.value });
+      state.licenseEmail = r.email; await saveNow();
+      utr.value = ''; msg.textContent = 'Thank you! We will check the payment and activate your plan, usually within a few hours. Then press Activate below.';
+    } catch (e) { msg.textContent = e.message; } finally { send.disabled = false; }
+  } }, 'Send');
+  return h('div', { class: 'card' }, h('h3', {}, 'Already paid?'),
+    h('p', { class: 'muted small' }, 'Find the transaction ID (UTR) in your UPI app under this payment.'),
+    email, h('div', { class: 'grid2' }, utr, upi), send, msg,
+    h('p', { class: 'muted small' }, 'Your email, transaction ID, UPI ID and the amount are stored securely for billing and are visible only to the site owner. Your CV and job data never leave your device.'));
+}
+
 function viewPlan() {
   if (!CONFIG.licensingEnabled) return [h('h2', {}, 'Plan'), h('div', { class: 'card' }, 'Job Autopilot is free to use on this site.')];
   const p = plan();
@@ -644,7 +664,7 @@ function viewPlan() {
   const note = `Job Autopilot ${CONFIG.planDays} days - ${state.licenseEmail || 'your email'}`;
   const payReady = !!CONFIG.upiId;
   const statusText = {
-    active: `Active until ${fmtDay(p.expiresAt)} (${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left).`,
+    active: state.license?.plan === 'lifetime' ? 'Lifetime access. Thank you!' : `Active until ${fmtDay(p.expiresAt)} (${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left).`,
     trial: `Free trial: ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left, until ${fmtDay(p.expiresAt)}.`,
     expired: 'Your free trial or plan has ended. Your saved jobs, notes and reminders stay available; searching for new jobs needs a plan.',
   }[p.mode];
@@ -654,18 +674,27 @@ function viewPlan() {
     h('div', { class: 'card' }, h('h3', {}, `₹${CONFIG.priceInr} for ${CONFIG.planDays} days`),
       h('ol', { class: 'steps' },
         h('li', {}, 'Pay with any UPI app. Write your email in the payment note.'),
-        h('li', {}, 'Your plan is activated for that email, usually within a few hours.'),
-        h('li', {}, 'Enter the same email below and press Activate.')),
+        h('li', {}, 'Send us the transaction ID below, so we can match your payment.'),
+        h('li', {}, 'Your plan is activated for that email, usually within a few hours. Then press Activate.')),
       payReady ? [
         h('a', { class: 'btn', href: upiLink({ upiId: CONFIG.upiId, payeeName: CONFIG.payeeName, amount: CONFIG.priceInr, note }) }, `Pay ₹${CONFIG.priceInr} with UPI`),
         h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, 'UPI ID:'), h('code', {}, CONFIG.upiId),
           h('button', { class: 'ghost sm', onclick: async () => { try { await navigator.clipboard.writeText(CONFIG.upiId); toast('UPI ID copied'); } catch { toast(CONFIG.upiId); } } }, 'Copy')),
       ] : h('div', { class: 'muted small' }, 'Payment details will appear here soon.'),
       CONFIG.supportContact && h('div', { class: 'muted small' }, `Questions: ${CONFIG.supportContact}`)),
-    h('div', { class: 'card' }, h('h3', {}, 'Activate'), h('p', { class: 'muted small' }, 'Only a one-way code (hash) of your email is sent to check your plan; your email itself is never stored on our side.'),
+    payReady && paidCard(),
+    h('div', { class: 'card' }, h('h3', {}, 'Activate'), h('p', { class: 'muted small' }, 'Checking your plan sends only a one-way code (hash) of your email.'),
       h('div', { class: 'row' }, email, activate), msg,
       state.licenseEmail && h('button', { class: 'ghost sm', onclick: async () => { await refreshLicense(true); toast('Checked'); render(); } }, 'Check again')),
   ];
+}
+
+// ---------- Admin (loaded on demand; access is enforced by the Firestore rules) ----------
+function viewAdmin() {
+  const root = h('div', {}, h('h2', {}, 'Admin'), h('div', { class: 'card muted' }, 'Loading…'));
+  import('./admin.js').then((m) => { if (root.isConnected) m.renderAdmin(root, { h, toast, confirmAction }); })
+    .catch(() => root.replaceChildren(h('div', { class: 'card' }, 'Could not load the admin page. Check your connection.')));
+  return root;
 }
 
 // ---------- Data & privacy ----------
