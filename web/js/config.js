@@ -12,7 +12,7 @@ export const CONFIG = {
   priceInr: 9,
   planDays: 30,
   trialDays: 7,
-  upiId: '',          // e.g. yourname@okaxis
+  upiId: 'randomdopamine13789@aubank',
   payeeName: 'Job Autopilot',
   supportContact: '', // e.g. WhatsApp number or email shown on the plan screen
 };
