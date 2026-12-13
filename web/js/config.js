@@ -9,7 +9,7 @@ export const CONFIG = {
   firebaseApiKey: '',
 
   // Plan and payment
-  priceInr: 99,
+  priceInr: 9,
   planDays: 30,
   trialDays: 7,
   upiId: '',          // e.g. yourname@okaxis

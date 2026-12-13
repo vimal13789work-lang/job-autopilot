@@ -42,7 +42,7 @@ export const CONFIG = {
   licensingEnabled: true,
   firebaseProjectId: 'job-autopilot-licences',   // from step 1.4
   firebaseApiKey: 'AIza...',                     // from step 1.4 (public by design)
-  priceInr: 99,
+  priceInr: 9,
   planDays: 30,
   trialDays: 7,
   upiId: 'yourname@okaxis',                      // where customers pay
@@ -69,7 +69,7 @@ The file [`web/_headers`](../web/_headers) makes Cloudflare send strict security
 
 ## 4. Selling a plan
 
-1. The customer opens **Plan** in the app and taps **Pay ₹99 with UPI**. Their UPI app opens with the amount and a note containing their email.
+1. The customer opens **Plan** in the app and taps **Pay ₹9 with UPI**. Their UPI app opens with the amount and a note containing their email.
 2. You receive the payment (for example, a MacroDroid alert from your UPI app's notification).
 3. On your laptop, in the project folder:
 
