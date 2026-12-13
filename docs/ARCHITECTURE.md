@@ -161,6 +161,10 @@ Register it in `src/portals/index.js` and add its switch to the settings schema.
 - Only "Easy Apply" jobs are applied automatically. Others are listed as `external` with a link.
 - Automating a portal can go against its terms of use. See `SECURITY.md` → Account safety.
 
+## 8b. One engine for both versions
+
+Skill detection, CV parsing and match scoring exist **once**, in `web/js/core/` (`skills-data.js`, `skills.js`, `profile.js`, `match.js`), written as standard ES modules with no browser- or Node-specific code. The web app imports them directly; the desktop tool loads the very same files with `require()` (Node.js 22.12+ can load ES modules), through thin wrappers in `src/skills.js`, `src/match.js` and `src/cv.js`. A test checks that both sides get the identical functions, so a change in one place applies everywhere. Only platform code differs: reading files (Node vs browser), LinkedIn automation (desktop only) and storage.
+
 ## 9. Web app (PWA)
 
 The web app in `web/` is a second front end for people who want to use their phone. It is plain static files (HTML, CSS, ES modules) with no build step and no server, deployed to GitHub Pages by `.github/workflows/pages.yml`.
@@ -180,7 +184,7 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `js/core/skills.js`, `skills-data.js` | Skill detection. `skills-data.js` is generated from `src/skills.js` by `npm run build:web`, and a test fails if it is stale, so both apps share one taxonomy. |
+| `js/core/skills.js`, `skills-data.js` | Skill detection and the skill taxonomy: the single source for both apps (see "One engine for both versions"). |
 | `js/core/profile.js` | CV text → profile (same parser as the desktop app; a test asserts identical output). |
 | `js/core/match.js` | 0–100 score (same formula as the desktop app). |
 | `js/core/tailor.js` | Per-job CV suggestions and cover-letter drafts, using only facts from the CV. |

@@ -6,7 +6,7 @@
 
 A privacy-first job search assistant that reads your CV, finds matching openings in the cities you choose, asks for your approval (or auto-approves after a delay you set), and helps you apply, with everything stored on your own device.
 
-![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=nodedotjs&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.12-339933?logo=nodedotjs&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Runs locally](https://img.shields.io/badge/runs-100%25%20locally-6f42c1)
 ![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
@@ -144,7 +144,7 @@ The full design (component diagram, job state machine, apply sequence and data m
 
 ## Quick start
 
-**Requirements:** [Node.js](https://nodejs.org) 20 or newer and Google Chrome (recommended; a bundled Chromium is used otherwise). Works on Windows, macOS and Linux.
+**Requirements:** [Node.js](https://nodejs.org) 22.12 or newer (current LTS) and Google Chrome (recommended; a bundled Chromium is used otherwise). Works on Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/vimal13789work-lang/job-autopilot.git

@@ -18,14 +18,17 @@ Built microservices on Azure Kubernetes, Node.js REST APIs, Docker, TypeScript, 
 Software Developer - Contoso Systems, 2016-2020. Worked on Web API, MS SQL and JavaScript.`;
 const imp = (p) => import(path.join(ROOT, 'web/js', p));
 
-test('shared skill taxonomy is generated from the desktop source', () => {
+test('desktop and web use the very same engine (one source, no copies)', async () => {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-web.js'), '--check'], { stdio: 'pipe' });
+  const web = { skills: await imp('core/skills.js'), profile: await imp('core/profile.js'), match: await imp('core/match.js') };
+  assert.strictEqual(require('../src/skills').findSkills, web.skills.findSkills);
+  assert.strictEqual(require('../src/skills').SKILLS, web.skills.SKILLS);
+  assert.strictEqual(require('../src/cv').parseCv, web.profile.parseCv);
+  assert.strictEqual(require('../src/cv').sniffType, web.profile.sniffType);
+  assert.strictEqual(require('../src/match').scoreJob, web.match.scoreJob);
+  assert.ok(parseCvOk(web.profile.parseCv(CV)));
 });
-
-test('CV parsing matches the desktop parser', async () => {
-  const { parseCv } = await imp('core/profile.js');
-  assert.deepStrictEqual(parseCv(CV), require('../src/cv').parseCv(CV));
-});
+const parseCvOk = (p) => p.skills.includes('.NET') && p.titles.length > 0;
 
 test('tailoring is honest and the cover letter uses real data', async () => {
   const { tailorSuggestions, coverLetter } = await imp('core/tailor.js');
