@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://jsearch.p.rapidapi.com https://api.adzuna.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://jsearch.p.rapidapi.com https://api.adzuna.com https://firestore.googleapis.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Private job search assistant: match jobs to your CV, track applications and reminders. Everything stays on your device.">
   <meta name="theme-color" content="#1f6feb">
@@ -19,7 +19,7 @@
   <div id="app" hidden>
     <header class="top">
       <a class="brand" href="#home">Job Autopilot</a>
-      <a class="privacy" href="#data" title="Data and privacy">Data &amp; privacy</a>
+      <span class="toplinks"><a id="plan-link" class="plan-link" href="#plan" hidden></a><a class="privacy" href="#data" title="Data and privacy">Data &amp; privacy</a></span>
     </header>
     <main id="view"></main>
     <nav class="bottom" aria-label="Main">

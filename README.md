@@ -100,8 +100,13 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 | **Password lock** | AES-256-GCM encryption of everything on the device (PBKDF2, 600,000 iterations). |
 | **Backup and restore** | One file, optionally password-encrypted, to move to a new phone. |
 | **Offline** | Works offline after the first visit; installable on Android and iOS. |
+| **Optional paid plans** | 7-day free trial, then a plan paid by UPI. Licences live in Firebase as email hashes only; off by default. |
 
-### Publish it on GitHub Pages (free)
+### Publish it (free)
+
+**Recommended:** Cloudflare Pages with your own domain, plus optional subscriptions through Firebase. Step-by-step guide: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
+**Alternative: GitHub Pages**
 
 1. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
 2. Push to `main`. The [Deploy web app](.github/workflows/pages.yml) workflow publishes `web/` to `https://<your-user>.github.io/job-autopilot/`.
@@ -230,8 +235,11 @@ job-autopilot/
 │   ├── js/core/          # CV parsing, matching, tailoring, insights, encryption
 │   ├── js/db.js          # on-device IndexedDB storage, lock, backups
 │   ├── js/search.js      # job sources (user's own API keys)
+│   ├── js/config.js      # owner settings: pricing, UPI ID, Firebase (no secrets)
+│   ├── _headers          # security headers for Cloudflare Pages
 │   └── sw.js             # offline support
-├── scripts/              # web build and local server
+├── firebase/             # Firestore security rules for the licence store
+├── scripts/              # web build, local server, licence admin tool
 ├── test/                 # mock LinkedIn, desktop and web test suites
 └── docs/                 # architecture, security, screenshots
 ```
@@ -256,7 +264,7 @@ npm test
 - [x] Mobile web app (PWA) with on-device storage, password lock and backups
 - [x] CV tailoring tips, cover letters, skill-gap report, dashboard and reminders
 - [ ] Naukri.com support (desktop)
-- [ ] Optional licence keys for paid plans, verified offline
+- [x] Optional paid plans: free trial, UPI payment, Firebase licences (email hashes only)
 - [ ] Export application history to CSV
 - [ ] Indeed and other portals
 

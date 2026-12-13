@@ -8,3 +8,6 @@ data/
 *.log
 screenshots/
 .DS_Store
+# Firebase admin key: never commit
+firebase-service-account*.json
+*service-account*.json

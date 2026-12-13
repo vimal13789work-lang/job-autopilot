@@ -60,3 +60,16 @@ Please open a private security advisory on the GitHub repository instead of a pu
 | Test hooks | Exposure in production | The test hook is attached only when the page is served from `127.0.0.1` or `localhost`. |
 
 Limits to be aware of: clearing browser data deletes everything (use backups), and a forgotten password cannot be recovered.
+
+## Subscriptions (optional)
+
+| Asset | Threat | Control |
+|---|---|---|
+| Customer identity | Licence database leak | Firestore stores only `sha256("job-autopilot:" + email)`, plan and expiry. No email, name or phone is stored online. |
+| Licence records | Forged or edited licences | Firestore rules deny every write from the internet; only the owner's admin script (service account, kept on the owner's laptop and git-ignored) can create, extend or revoke. |
+| Licence records | Enumeration | Rules allow `get` of a single document whose id is a 64-character hex hash, and deny `list`. |
+| Admin key | Leak through the repository | `*service-account*.json` is git-ignored; the script warns if the key file is readable by other users. |
+| Web key | Use from other sites | The Firebase web key is public by design; restrict it to `https://jobs.privacy360.online/*` and the Cloud Firestore API (see DEPLOY.md). |
+| Users' data | Locked behind a paywall | An expired plan only blocks new searches. Saved jobs, notes, reminders and backups always stay available. |
+
+Limits: the licence check runs in the browser, so it can be bypassed by someone editing their own copy of the code, and the trial is counted per device.

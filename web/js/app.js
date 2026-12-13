@@ -8,6 +8,8 @@ import { skillGap, weeklyStats, dueReminders, appliedOn } from './core/insights.
 import { PROVIDERS, jobKey, safeUrl } from './search.js';
 import { extractText, MAX_CV_BYTES } from './cv-reader.js';
 import { SKILLS } from './core/skills.js';
+import { CONFIG, lookupLicense } from './licensing.js';
+import { licenseStatus, upiLink, isEmail } from './core/license.js';
 
 // ---------- tiny DOM helper ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -42,6 +44,7 @@ const DEFAULT_STATE = () => ({
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
   jobs: {}, notified: [], lastSearchAt: null,
+  trialStartedAt: null, license: null, licenseEmail: '',
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -84,7 +87,10 @@ function showLock() {
 
 let ticker = null;
 let started = false;
+const plan = () => licenseStatus(state, CONFIG);
 function start() {
+  if (CONFIG.licensingEnabled && !state.trialStartedAt) { state.trialStartedAt = new Date().toISOString(); save(); }
+  refreshLicense(false);
   $('#lock').hidden = true;
   $('#app').hidden = false;
   if (!started) { window.addEventListener('hashchange', render); started = true; }
@@ -136,7 +142,9 @@ function render() {
   for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs'));
   const due = dueReminders(jobs(), { followUpDays: state.settings.followUpDays }).length;
   $('#nav-badge').textContent = due || '';
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkills, cv: viewCv, settings: viewSettings, data: viewData }[r.name] || viewHome;
+  const planLink = $('#plan-link');
+  if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkills, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   window.scrollTo(0, 0);
 }
@@ -154,6 +162,7 @@ function viewHome() {
   const goal = state.settings.dailyGoal;
   const stat = (label, value, sub) => h('div', { class: 'stat' }, h('div', { class: 'stat-v' }, String(value)), h('div', { class: 'stat-l' }, label), sub && h('div', { class: 'stat-s' }, sub));
   return [
+    planBanner(),
     h('div', { class: 'bar' }, h('h2', {}, `Hello${state.profile.name ? `, ${state.profile.name.split(' ')[0]}` : ''}`),
       h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs')),
     h('div', { class: 'stats' },
@@ -204,6 +213,7 @@ let searching = false;
 async function runSearch() {
   if (searching) return;
   if (!state.profile) return toast('Upload your CV first');
+  if (!plan().canSearch) { toast('Your free trial has ended. Subscribe to keep searching.'); return go('#plan'); }
   const s = state.settings;
   const providers = Object.entries(PROVIDERS).filter(([id, p]) => s.sources[id] && p.ready(state.keys));
   if (!providers.length) { toast('Add a free API key under Settings → Job sources first'); return go('#settings'); }
@@ -532,6 +542,76 @@ function validateSettings(s, k, a) {
   if (a.totalYears !== null && (a.totalYears < 0 || a.totalYears > 60)) return 'Experience must be 0–60 years';
   for (const v of Object.values(k)) if (v && (v.length > 200 || /\s/.test(v))) return 'API keys must not contain spaces';
   return null;
+}
+
+// ---------- Subscription ----------
+function planLabel() {
+  const p = plan();
+  return p.mode === 'active' ? 'Plan: active' : p.mode === 'trial' ? `Trial: ${p.daysLeft}d left` : p.mode === 'expired' ? 'Subscribe' : '';
+}
+
+function planBanner() {
+  const p = plan();
+  if (p.mode === 'expired') return h('div', { class: 'card banner bad' }, h('b', {}, 'Your free trial has ended. '), 'Your saved jobs are still here; subscribe to keep searching. ', h('a', { href: '#plan' }, 'See plan'));
+  if (p.mode === 'trial' && p.daysLeft <= 3) return h('div', { class: 'card banner' }, `Free trial: ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left. `, h('a', { href: '#plan' }, 'Subscribe'));
+  if (p.mode === 'active' && p.daysLeft <= 5) return h('div', { class: 'card banner' }, `Your plan ends in ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'}. `, h('a', { href: '#plan' }, 'Renew'));
+  return null;
+}
+
+// Re-check the stored licence in the background (at most every 12 hours unless forced)
+async function refreshLicense(force) {
+  if (!CONFIG.licensingEnabled || !state.licenseEmail) return;
+  const last = state.license?.checkedAt ? Date.parse(state.license.checkedAt) : 0;
+  if (!force && Date.now() - last < 12 * 3600e3) return;
+  try {
+    const r = await lookupLicense(state.licenseEmail);
+    state.license = r.found ? r.license : null;
+    save();
+    if (['home', 'plan'].includes(route().name)) render();
+  } catch { /* offline: keep the cached licence until it expires */ }
+}
+
+function viewPlan() {
+  if (!CONFIG.licensingEnabled) return [h('h2', {}, 'Plan'), h('div', { class: 'card' }, 'Job Autopilot is free to use on this site.')];
+  const p = plan();
+  const email = h('input', { type: 'email', autocomplete: 'email', placeholder: 'Email you used when paying', value: state.licenseEmail || '', 'aria-label': 'Licence email' });
+  const msg = h('div', { class: 'note' });
+  const activate = h('button', { onclick: async () => {
+    activate.disabled = true; msg.textContent = '';
+    try {
+      const r = await lookupLicense(email.value);
+      state.licenseEmail = r.email;
+      state.license = r.found ? r.license : null;
+      await saveNow();
+      if (r.found && Date.parse(r.license.expiresAt) > Date.now()) { toast('Subscription active. Thank you!'); render(); return; }
+      msg.textContent = r.found ? `This subscription ended on ${fmtDay(r.license.expiresAt)}. Renew below.` : 'No active subscription found for this email yet. Payments are usually activated within a few hours.';
+    } catch (e) { msg.textContent = e.message; } finally { activate.disabled = false; }
+  } }, 'Activate');
+  const note = `Job Autopilot ${CONFIG.planDays} days - ${state.licenseEmail || 'your email'}`;
+  const payReady = !!CONFIG.upiId;
+  const statusText = {
+    active: `Active until ${fmtDay(p.expiresAt)} (${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left).`,
+    trial: `Free trial: ${p.daysLeft} day${p.daysLeft === 1 ? '' : 's'} left, until ${fmtDay(p.expiresAt)}.`,
+    expired: 'Your free trial or plan has ended. Your saved jobs, notes and reminders stay available; searching for new jobs needs a plan.',
+  }[p.mode];
+  return [
+    h('h2', {}, 'Plan'),
+    h('div', { class: `card ${p.mode === 'expired' ? 'banner bad' : ''}` }, h('h3', {}, p.mode === 'active' ? 'Subscribed' : p.mode === 'trial' ? 'Free trial' : 'Subscription needed'), h('p', {}, statusText)),
+    h('div', { class: 'card' }, h('h3', {}, `₹${CONFIG.priceInr} for ${CONFIG.planDays} days`),
+      h('ol', { class: 'steps' },
+        h('li', {}, 'Pay with any UPI app. Write your email in the payment note.'),
+        h('li', {}, 'Your plan is activated for that email, usually within a few hours.'),
+        h('li', {}, 'Enter the same email below and press Activate.')),
+      payReady ? [
+        h('a', { class: 'btn', href: upiLink({ upiId: CONFIG.upiId, payeeName: CONFIG.payeeName, amount: CONFIG.priceInr, note }) }, `Pay ₹${CONFIG.priceInr} with UPI`),
+        h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, 'UPI ID:'), h('code', {}, CONFIG.upiId),
+          h('button', { class: 'ghost sm', onclick: async () => { try { await navigator.clipboard.writeText(CONFIG.upiId); toast('UPI ID copied'); } catch { toast(CONFIG.upiId); } } }, 'Copy')),
+      ] : h('div', { class: 'muted small' }, 'Payment details will appear here soon.'),
+      CONFIG.supportContact && h('div', { class: 'muted small' }, `Questions: ${CONFIG.supportContact}`)),
+    h('div', { class: 'card' }, h('h3', {}, 'Activate'), h('p', { class: 'muted small' }, 'Only a one-way code (hash) of your email is sent to check your plan; your email itself is never stored on our side.'),
+      h('div', { class: 'row' }, email, activate), msg,
+      state.licenseEmail && h('button', { class: 'ghost sm', onclick: async () => { await refreshLicense(true); toast('Checked'); render(); } }, 'Check again')),
+  ];
 }
 
 // ---------- Data & privacy ----------

@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Job Autopilot licence store.
+// - Anyone may read ONE licence document by its exact id (a SHA-256 hash), which is how the app checks a plan.
+// - Nobody may list the collection, so licences cannot be enumerated.
+// - Nobody may write from the internet. Only the owner's admin script (service account) changes licences.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /licenses/{licenseId} {
+      allow get: if licenseId.matches('^[a-f0-9]{64}$');
+      allow list, create, update, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
