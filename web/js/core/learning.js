@@ -46,18 +46,19 @@ export function rankPaths(paths, { profileSkills = [], gaps = [] } = {}) {
 }
 
 // Step states for a path: done (a course finished), have (skill already on the CV), or todo
-export function pathProgress(path, { courseStatus = {}, profileSkills = [], courseById = {} } = {}) {
+// known: indexes of steps the user marked "I already know this"
+export function pathProgress(path, { courseStatus = {}, profileSkills = [], courseById = {}, known = [] } = {}) {
   const have = new Set(profileSkills);
-  const steps = path.steps.map((s) => {
+  const steps = path.steps.map((s, i) => {
     const courses = s.courses.map((id) => courseById[id]).filter(Boolean);
     const doneCourse = courses.find((c) => courseStatus[c.id]?.status === 'done');
     const started = courses.find((c) => courseStatus[c.id]?.status === 'started');
     // A skill already on the CV covers a learning step, but not a certification step (the exam is still to do)
     const isExam = courses[0] && (courses[0].format === 'exam' || courses[0].credential === 'exam');
-    const state = doneCourse ? 'done' : started ? 'started' : have.has(s.skill) && !isExam ? 'have' : 'todo';
-    return { ...s, courses, state, hours: courses[0]?.hours || 0 };
+    const state = doneCourse ? 'done' : started ? 'started' : known.includes(i) ? 'known' : have.has(s.skill) && !isExam ? 'have' : 'todo';
+    return { ...s, index: i, courses, state, hours: courses[0]?.hours || 0 };
   });
-  const finished = steps.filter((s) => s.state === 'done' || s.state === 'have').length;
+  const finished = steps.filter((s) => ['done', 'have', 'known'].includes(s.state)).length;
   return {
     steps,
     finished,
@@ -96,6 +97,7 @@ export function certsForCv(certs) {
 // True when a daily study reminder is due now
 export function reminderDue(learning, now = Date.now()) {
   if (!learning?.reminderAt || learning.remindedOn === dayKey(now)) return false;
+  if (Array.isArray(learning.studyDays) && !learning.studyDays.includes(new Date(now).getDay())) return false;
   const [h, m] = learning.reminderAt.split(':').map(Number);
   const d = new Date(now);
   return d.getHours() * 60 + d.getMinutes() >= h * 60 + m && (learning.log?.[dayKey(now)] || 0) < learning.goalMinutes;

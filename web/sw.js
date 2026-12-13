@@ -1,9 +1,9 @@
 // Service worker: caches the app shell so the app opens offline.
 // It never caches or touches API requests (those go straight to the network).
-const VERSION = 'ja-v7';
+const VERSION = 'ja-v8';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/config.js', 'js/licensing.js', 'js/core/license.js', 'js/core/admin.js', 'js/core/courses.js', 'js/data/courses.js', 'js/data/paths.js', 'js/data/interview.js', 'js/core/learning.js', 'js/db.js', 'js/search.js', 'js/cv-reader.js',
+  'js/app.js', 'js/config.js', 'js/licensing.js', 'js/core/license.js', 'js/core/admin.js', 'js/core/courses.js', 'js/data/courses.js', 'js/data/paths.js', 'js/data/interview.js', 'js/core/learning.js', 'js/core/hub.js', 'js/db.js', 'js/search.js', 'js/cv-reader.js',
   'js/core/skills.js', 'js/core/skills-data.js', 'js/core/profile.js', 'js/core/match.js', 'js/core/tailor.js', 'js/core/insights.js', 'js/core/crypto.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

@@ -187,3 +187,35 @@ code { background: var(--chip); padding: 1px 6px; border-radius: 4px; word-break
 .week-fill.met { opacity: 1; }
 .qa { padding-left: 20px; display: grid; gap: 10px; }
 .banner.announce { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+
+/* Skill Hub extras */
+.next-action { border-left: 4px solid var(--accent); }
+.more-filters { margin-top: 10px; }
+.more-filters summary { cursor: pointer; font-size: 14px; color: var(--accent); }
+.more-filters .check { display: block; margin-top: 6px; }
+.course.dim { opacity: .6; }
+.course-track { display: grid; gap: 6px; margin-top: 8px; }
+.course-track input[type=range] { width: 100%; }
+.course-actions select.sm, .gap-row select.sm { padding: 4px 6px; font-size: 13px; }
+.notes summary, .qa details summary { cursor: pointer; color: var(--accent); }
+.notes textarea, .qa textarea { margin-top: 6px; }
+.chip.warn { background: color-mix(in srgb, var(--warn) 22%, var(--chip)); }
+.table-wrap { overflow-x: auto; }
+table.compare { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.compare th, table.compare td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
+.timer { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0; }
+.timer.over { color: var(--bad); }
+.heat { display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; margin-top: 6px; }
+.heat-cell { aspect-ratio: 1; border-radius: 4px; background: var(--chip); }
+.heat-cell.l1 { background: color-mix(in srgb, var(--ok) 25%, var(--chip)); }
+.heat-cell.l2 { background: color-mix(in srgb, var(--ok) 50%, var(--chip)); }
+.heat-cell.l3 { background: color-mix(in srgb, var(--ok) 75%, var(--chip)); }
+.heat-cell.l4 { background: var(--ok); }
+.days-pick .check { display: inline-flex; gap: 3px; align-items: center; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.ach { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; opacity: .55; }
+.ach.got { opacity: 1; border-color: var(--ok); }
+.qa li.practised > div:first-child::before { content: '✓ '; color: var(--ok); font-weight: 700; }
+.mock-q { font-size: 17px; font-weight: 600; }
+.iv summary { cursor: pointer; }
+.iv + .iv { margin-top: 8px; }

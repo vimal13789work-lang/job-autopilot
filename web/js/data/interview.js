@@ -11,6 +11,27 @@ export const GENERAL = [
   ['Do you have any questions for us?', 'ask about the team, the tech stack, how success is measured in the first months'],
 ];
 
+// Good questions to ask the interviewer at the end
+export const ASK_THEM = [
+  'What would success look like in the first 90 days in this role?',
+  'What does a normal week look like for this team?',
+  'Which tech stack and tools does the team use today, and what is changing?',
+  'How are code reviews, testing and releases done?',
+  'What are the biggest challenges the team is facing right now?',
+  'How do you support learning and certifications?',
+  'What are the next steps in the hiring process?',
+];
+
+// HR round questions common in India, with what to cover
+export const HR_ROUND = [
+  ['What is your current CTC and expected CTC?', 'fixed vs variable split, a researched range, open to discuss the full package'],
+  ['What is your notice period? Can it be bought out or shortened?', 'exact days, last working day if serving, whether early release is possible'],
+  ['Are you open to relocation or working from the office?', 'honest preference, cities you accept, any constraints'],
+  ['Do you have any other offers?', 'be honest, share timelines without bargaining aggressively'],
+  ['Why is there a gap in your career?', 'short honest reason, what you learned or did in that time'],
+  ['Where do you see yourself in five years?', 'growth in this field, skills you plan to build, staying with a good team'],
+];
+
 export const INTERVIEW = {
   '.NET': [
     ['What is the difference between .NET Framework and modern .NET?', 'cross-platform, performance, side-by-side versions, LTS releases, Windows-only parts of the old framework'],

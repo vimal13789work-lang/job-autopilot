@@ -1,8 +1,10 @@
 // Skill Hub learning paths: ordered steps towards a role. Each step teaches one skill (a key of SKILLS)
 // and lists course ids from data/courses.js; the first course is the suggested one.
+// roles: job titles the path leads to (paths matching the CV's titles rank higher).
 export const PATHS = [
   {
     id: 'devops',
+    roles: ['DevOps Engineer', 'Site Reliability Engineer', 'Cloud Engineer'],
     title: 'DevOps engineer',
     steps: [
       { title: 'DevOps basics and CI/CD', skill: 'DevOps', courses: ['devops-roadmap', 'github-actions', 'trainwithshubham-hi'] },
@@ -14,6 +16,7 @@ export const PATHS = [
   },
   {
     id: 'dotnet-azure',
+    roles: ['.NET Developer', 'Azure Developer', 'Backend Developer'],
     title: '.NET developer on Azure',
     steps: [
       { title: 'C# and .NET basics', skill: 'C#', courses: ['fcc-csharp', 'ms-learn-dotnet'] },
@@ -25,6 +28,7 @@ export const PATHS = [
   },
   {
     id: 'full-stack-js',
+    roles: ['Full Stack Developer', 'Frontend Developer', 'Node.js Developer'],
     title: 'Full-stack JavaScript developer',
     steps: [
       { title: 'JavaScript', skill: 'JavaScript', courses: ['mdn-js', 'codewithharry-hi'] },
@@ -36,6 +40,7 @@ export const PATHS = [
   },
   {
     id: 'aws-cloud',
+    roles: ['Cloud Engineer', 'AWS Engineer', 'Solutions Architect'],
     title: 'AWS cloud engineer',
     steps: [
       { title: 'Cloud basics on AWS', skill: 'AWS', courses: ['aws-skill-builder', 'technical-guftgu-hi'] },
@@ -45,6 +50,7 @@ export const PATHS = [
   },
   {
     id: 'data-analyst',
+    roles: ['Data Analyst', 'Business Analyst', 'BI Developer'],
     title: 'Data analyst',
     steps: [
       { title: 'SQL', skill: 'SQL', courses: ['sqlbolt', 'tsql-tutorial'] },
@@ -55,6 +61,7 @@ export const PATHS = [
   },
   {
     id: 'genai',
+    roles: ['AI Engineer', 'Machine Learning Engineer', 'Data Scientist'],
     title: 'AI and generative AI engineer',
     steps: [
       { title: 'Python', skill: 'Python', courses: ['cs50p', 'python-tutorial'] },
@@ -64,6 +71,7 @@ export const PATHS = [
   },
   {
     id: 'app-security',
+    roles: ['Security Engineer', 'Application Security Engineer'],
     title: 'Application security',
     steps: [
       { title: 'Common web risks', skill: 'Security', courses: ['owasp-top10'] },
@@ -73,6 +81,7 @@ export const PATHS = [
   },
   {
     id: 'qa',
+    roles: ['QA Engineer', 'Test Engineer', 'SDET'],
     title: 'Software tester (QA)',
     steps: [
       { title: 'Testing fundamentals', skill: 'Testing', courses: ['istqb-fl'] },
