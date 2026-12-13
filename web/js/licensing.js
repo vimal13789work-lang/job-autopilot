@@ -1,7 +1,7 @@
 // Checks the user's subscription in Firestore. Only a hash of the email is ever sent.
 import { CONFIG } from './config.js';
 import { emailHash, parseLicenseDoc, licenseUrl, isEmail, normalizeEmail } from './core/license.js';
-import { toFields, isUtr, isUpiId } from './core/admin.js';
+import { toFields, fromDoc, isUtr, isUpiId, isCouponCode, normalizeCoupon } from './core/admin.js';
 
 export { CONFIG };
 
@@ -30,10 +30,22 @@ export async function submitPaymentRequest({ email, utr, payerUpi }) {
   if (!isUtr(utr)) throw new Error('The UPI transaction ID (UTR) has 12 digits. Find it in your UPI app under the payment.');
   if (payerUpi && !isUpiId(payerUpi)) throw new Error('That UPI ID does not look right (example: name@okaxis). You can leave it empty.');
   if (!/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) throw new Error('Payments are not set up yet');
+  return sendRequest(email, { utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr, days: CONFIG.planDays });
+}
+
+// Coupon: the rules accept the request only if the code exists, is on, not expired and not used up.
+export async function submitCouponRequest({ email, coupon }) {
+  if (!isEmail(email)) throw new Error('Enter the email address you want the plan on');
+  if (!isCouponCode(coupon)) throw new Error('Enter the coupon code (letters, numbers and dashes)');
+  if (!/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) throw new Error('Coupons are not set up yet');
+  return sendRequest(email, { coupon: normalizeCoupon(coupon), amount: 0, days: CONFIG.planDays }, 'This coupon is not valid, has expired or has been used up.');
+}
+
+async function sendRequest(email, fields, deniedMessage) {
   const e = normalizeEmail(email);
   const root = `projects/${CONFIG.firebaseProjectId}/databases/(default)/documents`;
   const body = { writes: [{
-    update: { name: `${root}/payments/${await emailHash(e)}`, fields: toFields({ email: e, utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr, days: CONFIG.planDays, status: 'pending' }) },
+    update: { name: `${root}/payments/${await emailHash(e)}`, fields: toFields({ email: e, ...fields, status: 'pending' }) },
     updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],
   }] };
   let res;
@@ -43,6 +55,18 @@ export async function submitPaymentRequest({ email, utr, payerUpi }) {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
   } catch { throw new Error('Could not send. Check your connection and try again.'); }
+  if (res.status === 403 && deniedMessage) throw new Error(deniedMessage);
   if (!res.ok) throw new Error(`Could not send (${res.status}). Please try again or contact support.`);
   return { email: e };
+}
+
+// In-app announcement set by the owner on the admin page (public, read-only)
+export async function fetchAnnouncement() {
+  if (!CONFIG.licensingEnabled || !/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) return null;
+  const url = `https://firestore.googleapis.com/v1/projects/${CONFIG.firebaseProjectId}/databases/(default)/documents/settings/announcement?key=${encodeURIComponent(CONFIG.firebaseApiKey)}`;
+  const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Announcement check failed (${res.status})`);
+  const a = fromDoc(await res.json());
+  return a.active && a.text ? { text: String(a.text).slice(0, 280), level: a.level === 'warning' ? 'warning' : 'info', updatedAt: a.updatedAt } : null;
 }

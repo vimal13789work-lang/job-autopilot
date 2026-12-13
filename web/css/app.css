@@ -186,3 +186,4 @@ code { background: var(--chip); padding: 1px 6px; border-radius: 4px; word-break
 .week-fill { width: 100%; background: var(--accent); opacity: .5; }
 .week-fill.met { opacity: 1; }
 .qa { padding-left: 20px; display: grid; gap: 10px; }
+.banner.announce { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }

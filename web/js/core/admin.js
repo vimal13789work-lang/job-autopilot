@@ -26,8 +26,21 @@ export const SOURCES = [
   { code: 'free', label: 'Free (family, friends, promotion)' },
 ];
 
-export const planLabel = (code) => PLANS.find((p) => p.code === code)?.label || (code === 'revoked' ? 'Revoked' : code || '');
-export const sourceLabel = (code) => SOURCES.find((s) => s.code === code)?.label || (code === 'revoke' ? 'Revoked' : code || '');
+export const planLabel = (code) => PLANS.find((p) => p.code === code)?.label || ({ revoked: 'Ended', paused: 'Paused' }[code]) || code || '';
+export const sourceLabel = (code) => SOURCES.find((s) => s.code === code)?.label || ({ revoke: 'Ended by admin', pause: 'Paused by admin', resume: 'Resumed', coupon: 'Coupon' }[code]) || code || '';
+
+// Coupon codes: upper-case letters, digits and dashes
+export const normalizeCoupon = (s) => String(s || '').trim().toUpperCase();
+export const isCouponCode = (s) => /^[A-Z0-9-]{3,20}$/.test(normalizeCoupon(s));
+export function couponState(c, now = Date.now()) {
+  if (!c) return 'missing';
+  if (!c.active) return 'off';
+  if (Date.parse(c.expiresAt) <= now) return 'expired';
+  if ((c.uses || 0) >= c.maxUses) return 'used up';
+  return 'valid';
+}
+// Remaining whole days of an active plan (for pausing)
+export const daysLeft = (iso, now = Date.now()) => Math.max(0, Math.ceil((Date.parse(iso) - now) / DAY));
 
 // Plan that matches a number of days asked for in a payment request
 export function planForDays(days) {
@@ -98,6 +111,8 @@ export function summarize(grants, now = Date.now()) {
     s.grants += 1;
     s.totalPaid += g.amount || 0;
     s.plan = g.plan;
+    s.pausedDays = g.plan === 'paused' ? g.pausedDays : undefined;
+    if (g.plan !== 'paused' && g.plan !== 'revoked') s.lastPlan = g.plan;
     s.source = g.source;
     s.expiresAt = g.expiresAt;
     s.lastAt = g.grantedAt;
@@ -105,7 +120,7 @@ export function summarize(grants, now = Date.now()) {
     if (g.amount > 0) { s.lastPaidAt = g.grantedAt; s.lastAmount = g.amount; }
     byEmail.set(g.email, s);
   }
-  const rows = [...byEmail.values()].map((s) => ({ ...s, active: s.plan !== 'revoked' && Date.parse(s.expiresAt) > now }));
+  const rows = [...byEmail.values()].map((s) => ({ ...s, active: !['revoked', 'paused'].includes(s.plan) && Date.parse(s.expiresAt) > now }));
   rows.sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
   const monthStart = new Date(now); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const paid = grants.filter((g) => g.amount > 0);
@@ -123,6 +138,8 @@ export function summarize(grants, now = Date.now()) {
 }
 
 // A transaction ID that was already used for an earlier grant (likely a duplicate request)
+export const usedCoupon = (grants, email, code) => grants.some((g) => g.email === email && g.coupon === code);
+
 export function usedUtr(grants, utr) {
   return !!utr && grants.some((g) => g.utr === utr);
 }

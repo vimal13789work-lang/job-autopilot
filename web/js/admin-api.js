@@ -4,7 +4,9 @@
 // tab signs the admin out.
 import { CONFIG } from './config.js';
 import { emailHash, normalizeEmail, isEmail } from './core/license.js';
-import { toFields, fromDoc, tokenClaims, newExpiry } from './core/admin.js';
+import { toFields, fromDoc, tokenClaims, newExpiry, daysLeft, LIFETIME_END, normalizeCoupon, isCouponCode, PLANS } from './core/admin.js';
+
+const DAY = 86400000;
 
 const AUTH = 'https://identitytoolkit.googleapis.com/v1';
 const TOKEN = 'https://securetoken.googleapis.com/v1/token';
@@ -121,7 +123,7 @@ export async function getLicense(email) {
 }
 
 // Give or extend a subscription. Writes the licence, an audit record and (if any) closes the payment request, atomically.
-export async function grant({ email, plan, source, amount = 0, payerUpi = '', utr = '', note = '', paymentId = '' }) {
+export async function grant({ email, plan, source, amount = 0, payerUpi = '', utr = '', note = '', paymentId = '', coupon = '' }) {
   if (!isEmail(email)) throw new Error('Enter a valid email address.');
   const e = normalizeEmail(email);
   const hash = await emailHash(e);
@@ -129,9 +131,11 @@ export async function grant({ email, plan, source, amount = 0, payerUpi = '', ut
   const expiresAt = newExpiry(current?.expiresAt, plan);
   const writes = [
     { update: { name: docName(`licenses/${hash}`), fields: toFields({ plan, expiresAt: new Date(expiresAt) }) }, updateTransforms: now('updatedAt') },
-    { update: { name: docName(`grants/${randomId()}`), fields: toFields({ email: e, plan, source, amount: Math.max(0, Math.round(Number(amount) || 0)), payerUpi: payerUpi.trim(), utr: utr.trim(), note: note.trim(), expiresAt: new Date(expiresAt), grantedBy: session?.email }) }, updateTransforms: now('grantedAt'), currentDocument: { exists: false } },
+    { update: { name: docName(`grants/${randomId()}`), fields: toFields({ email: e, plan, source, amount: Math.max(0, Math.round(Number(amount) || 0)), payerUpi: payerUpi.trim(), utr: utr.trim(), note: note.trim(), coupon, expiresAt: new Date(expiresAt), grantedBy: session?.email }) }, updateTransforms: now('grantedAt'), currentDocument: { exists: false } },
   ];
   if (paymentId) writes.push(closePayment(paymentId, 'approved'));
+  // Count a coupon use (the rules refuse it if that would exceed the limit)
+  if (coupon) writes.push({ transform: { document: docName(`coupons/${coupon}`), fieldTransforms: [{ fieldPath: 'uses', increment: { integerValue: '1' } }] } });
   await commit(writes);
   return { email: e, expiresAt };
 }
@@ -157,3 +161,66 @@ export async function addAdmin(email) {
 }
 
 export const removeAdmin = (email) => commit([{ delete: docName(`admins/${normalizeEmail(email)}`) }]);
+
+// ---------- pause and resume ----------
+const history = (email, extra) => ({ update: { name: docName(`grants/${randomId()}`), fields: toFields({ email, amount: 0, grantedBy: session?.email, ...extra }) }, updateTransforms: now('grantedAt'), currentDocument: { exists: false } });
+
+// Pause: the plan stops now and the remaining days are kept for later
+export async function pausePlan(email) {
+  const e = normalizeEmail(email);
+  const lic = await getLicense(e);
+  if (!lic || Date.parse(lic.expiresAt) <= Date.now()) throw new Error('This email has no active plan to pause.');
+  if (lic.expiresAt === LIFETIME_END) throw new Error('Lifetime plans cannot be paused. Use End plan instead.');
+  const pausedDays = Math.max(1, daysLeft(lic.expiresAt));
+  const plan = PLANS.some((p) => p.code === lic.plan) ? lic.plan : '1m';
+  await commit([
+    { update: { name: docName(`licenses/${await emailHash(e)}`), fields: toFields({ plan, expiresAt: new Date() }) }, updateTransforms: now('updatedAt') },
+    history(e, { plan: 'paused', source: 'pause', pausedDays, expiresAt: new Date() }),
+  ]);
+  return { email: e, pausedDays };
+}
+
+// Resume: gives back the days that were left when the plan was paused
+export async function resumePlan(email, pausedDays, lastPlan = '1m') {
+  const e = normalizeEmail(email);
+  const days = Math.round(Number(pausedDays));
+  if (!Number.isInteger(days) || days < 1) throw new Error('This plan is not paused.');
+  const plan = PLANS.some((p) => p.code === lastPlan) ? lastPlan : '1m';
+  const expiresAt = new Date(Date.now() + days * DAY);
+  await commit([
+    { update: { name: docName(`licenses/${await emailHash(e)}`), fields: toFields({ plan, expiresAt }) }, updateTransforms: now('updatedAt') },
+    history(e, { plan, source: 'resume', expiresAt, note: `${days} days given back` }),
+  ]);
+  return { email: e, expiresAt: expiresAt.toISOString() };
+}
+
+// ---------- coupons ----------
+export const listCoupons = () => listAll('coupons');
+
+export async function createCoupon({ code, plan, maxUses, validDays, note = '' }) {
+  const c = normalizeCoupon(code);
+  if (!isCouponCode(c)) throw new Error('Coupon code: 3 to 20 letters, numbers or dashes.');
+  if (!PLANS.some((p) => p.code === plan)) throw new Error('Choose what the coupon gives.');
+  const uses = Math.round(Number(maxUses));
+  if (!Number.isInteger(uses) || uses < 1 || uses > 10000) throw new Error('Uses must be between 1 and 10,000.');
+  const days = Math.round(Number(validDays));
+  if (!Number.isInteger(days) || days < 1 || days > 3660) throw new Error('Valid for 1 to 3,660 days.');
+  await commit([{ update: { name: docName(`coupons/${c}`), fields: toFields({ plan, maxUses: uses, uses: 0, active: true, expiresAt: new Date(Date.now() + days * DAY), note: note.trim(), createdBy: session?.email }) }, updateTransforms: now('createdAt'), currentDocument: { exists: false } }]);
+  return c;
+}
+
+export const setCouponActive = (code, active) => commit([{ update: { name: docName(`coupons/${code}`), fields: toFields({ active }) }, updateMask: { fieldPaths: ['active'] }, currentDocument: { exists: true } }]);
+export const deleteCoupon = (code) => commit([{ delete: docName(`coupons/${code}`) }]);
+
+// ---------- announcement ----------
+export async function getAnnouncement() {
+  const d = await fs('/settings/announcement');
+  return d ? fromDoc(d) : null;
+}
+
+export async function setAnnouncement({ text, level, active }) {
+  const t = String(text || '').trim();
+  if (t.length > 280) throw new Error('Keep the announcement under 280 characters.');
+  if (active && !t) throw new Error('Write the announcement first.');
+  await commit([{ update: { name: docName('settings/announcement'), fields: { ...toFields({ level: level === 'warning' ? 'warning' : 'info', active: !!active, updatedBy: session?.email }), text: { stringValue: t } } }, updateTransforms: now('updatedAt') }]);
+}

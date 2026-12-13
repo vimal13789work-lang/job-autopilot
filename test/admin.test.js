@@ -84,9 +84,19 @@ function fakeFirebase() {
     if (p === ':commit') {
       const now = new Date().toISOString();
       for (const w of body.writes) {
-        const key = (w.update?.name || w.delete).split('/documents/')[1];
+        const key = (w.update?.name || w.delete || w.transform.document).split('/documents/')[1];
         const col = key.split('/')[0];
-        const publicPayment = !c && col === 'payments' && w.update?.fields?.status?.stringValue === 'pending';
+        if (w.transform) { // increment
+          if (!isAdmin(c)) return reply(403, {});
+          const f = docs.get(key).fields;
+          for (const t of w.transform.fieldTransforms) f[t.fieldPath] = { integerValue: String(Number(f[t.fieldPath]?.integerValue || 0) + Number(t.increment.integerValue)) };
+          if (col === 'coupons' && Number(f.uses.integerValue) > Number(f.maxUses.integerValue)) return reply(403, {});
+          continue;
+        }
+        const coupon = w.update?.fields?.coupon?.stringValue;
+        const cp = coupon && docs.get(`coupons/${coupon}`)?.fields;
+        const couponOk = !coupon || (cp && cp.active.booleanValue && Number(cp.uses.integerValue) < Number(cp.maxUses.integerValue) && Date.parse(cp.expiresAt.timestampValue) > Date.now());
+        const publicPayment = !c && col === 'payments' && w.update?.fields?.status?.stringValue === 'pending' && couponOk;
         if (!publicPayment && !isAdmin(c)) return reply(403, { error: { code: 403 } });
         if (col === 'admins' && c?.email !== OWNER) return reply(403, { error: { code: 403 } });
         if (w.delete) { docs.delete(key); continue; }
@@ -106,7 +116,7 @@ function fakeFirebase() {
       return reply(200, { documents: list.reverse() });
     }
     const key = parts.map(decodeURIComponent).join('/');
-    if (parts[0] === 'licenses' || isAdmin(c)) return docs.has(key) ? reply(200, { name: key, fields: docs.get(key).fields }) : reply(404, {});
+    if (parts[0] === 'licenses' || parts[0] === 'settings' || isAdmin(c)) return docs.has(key) ? reply(200, { name: key, fields: docs.get(key).fields }) : reply(404, {});
     return reply(403, {});
   }
   return { handle, docs };
@@ -235,5 +245,98 @@ test('payment request, approval, manual plans, customers and admins', async () =
   const stored = await page.evaluate(() => JSON.stringify(localStorage) + document.cookie);
   assert.ok(!stored.includes('helper') && !stored.includes('Bearer'));
   assert.deepStrictEqual(errors, []);
+  await ctx.close();
+});
+
+test('coupons, announcements, pause and resume', async () => {
+  const A = await imp('core/admin.js');
+  assert.strictEqual(A.couponState({ active: true, uses: 1, maxUses: 1, expiresAt: new Date(Date.now() + 1e6).toISOString() }), 'used up');
+  assert.strictEqual(A.couponState({ active: true, uses: 0, maxUses: 1, expiresAt: new Date(Date.now() - 1).toISOString() }), 'expired');
+  assert.ok(A.isCouponCode('friends-3m') && !A.isCouponCode('a b'));
+  const { rows } = A.summarize([
+    { email: 'p@x.in', plan: '1m', source: 'upi', amount: 9, grantedAt: new Date(Date.now() - 5e6).toISOString(), expiresAt: new Date(Date.now() + 20 * 864e5).toISOString() },
+    { email: 'p@x.in', plan: 'paused', source: 'pause', amount: 0, pausedDays: 20, grantedAt: new Date().toISOString(), expiresAt: new Date().toISOString() },
+  ]);
+  assert.deepStrictEqual([rows[0].active, rows[0].pausedDays, rows[0].lastPlan], [false, 20, '1m']);
+
+  const fb = fakeFirebase();
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  await ctx.route('**/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body:
+    `export const CONFIG = { licensingEnabled: true, firebaseProjectId: 'demo-proj', firebaseApiKey: 'web-key', ownerEmail: '${OWNER}', priceInr: 9, planDays: 30, trialDays: 7, upiId: 'shop@aubank', payeeName: 'Job Autopilot', supportContact: '' };` }));
+  for (const host of ['firestore', 'identitytoolkit', 'securetoken']) await ctx.route(`https://${host}.googleapis.com/**`, (r) => r.fulfill(fb.handle(r.request())));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+
+  // Owner: coupon + announcement
+  await page.goto(`${base}#admin`);
+  await page.fill('input[aria-label="Admin email"]', OWNER);
+  await page.fill('input[aria-label="Admin password"]', 'owner-pass-123');
+  await page.click('button:has-text("Sign in")');
+  await page.waitForSelector('text=Active subscribers');
+  await page.click('[role=tab]:has-text("Coupons")');
+  await page.fill('input[aria-label="Coupon code"]', 'friends-3m');
+  await page.selectOption('select[aria-label="Coupon gives"]', '3m');
+  await page.fill('input[aria-label="How many people can use it"]', '1');
+  await page.click('button:has-text("Create coupon")');
+  await page.waitForSelector('#toast:has-text("Coupon FRIENDS-3M created")');
+  await page.click('[role=tab]:has-text("Announce")');
+  await page.fill('textarea[aria-label="Announcement text"]', 'New: learning paths are live!');
+  await page.click('button:has-text("Publish")');
+  await page.waitForSelector('#toast:has-text("live for all users")');
+  await page.click('button:has-text("Sign out")');
+
+  // Customer: sees the banner, closes it; applies a wrong and a right coupon
+  await page.goto(`${base}#home`);
+  await page.evaluate(() => { window.__ja.state.announcementCheckedAt = null; return window.__ja.refreshAnnouncement(); });
+  await page.waitForSelector('.announce:has-text("learning paths are live")');
+  await page.click('button[aria-label="Close announcement"]');
+  assert.strictEqual(await page.locator('.announce').count(), 0);
+  await page.goto(`${base}#plan`);
+  await page.click('summary:has-text("Have a coupon?")');
+  await page.fill('input[aria-label="Coupon email"]', 'friend@example.com');
+  await page.fill('input[aria-label="Coupon code"]', 'WRONG1');
+  await page.click('button:has-text("Apply coupon")');
+  await page.waitForSelector('text=not valid, has expired or has been used up');
+  await page.fill('input[aria-label="Coupon code"]', 'friends-3m');
+  await page.click('button:has-text("Apply coupon")');
+  await page.waitForSelector('text=Coupon accepted');
+
+  // Owner approves: 3 months, coupon use counted; then pause and resume
+  await page.goto(`${base}#home`); await page.goto(`${base}#admin`);
+  await page.fill('input[aria-label="Admin email"]', OWNER);
+  await page.fill('input[aria-label="Admin password"]', 'owner-pass-123');
+  await page.click('button:has-text("Sign in")');
+  await page.click('[role=tab]:has-text("Requests (1)")');
+  assert.match(await page.locator('.admin-req').innerText(), /Coupon: FRIENDS-3M \(valid, 0\/1 used, gives 3 months\)/);
+  await page.click('.admin-req button:has-text("Approve")');
+  await page.waitForSelector('#toast:has-text("Approved")');
+  assert.strictEqual(fb.docs.get('coupons/FRIENDS-3M').fields.uses.integerValue, '1');
+  assert.strictEqual(fb.docs.get(`licenses/${emailHash('friend@example.com')}`).fields.plan.stringValue, '3m');
+
+  await page.click('[role=tab]:has-text("Give plan")');
+  await page.fill('input[aria-label="Customer email"]', 'friend@example.com');
+  await page.click('button:has-text("Pause / resume")');
+  await page.waitForSelector('#toast:has-text("Paused with")');
+  const lic = () => Date.parse(fb.docs.get(`licenses/${emailHash('friend@example.com')}`).fields.expiresAt.timestampValue);
+  assert.ok(lic() <= Date.now());
+  await page.click('[role=tab]:has-text("Customers")');
+  assert.match(await page.locator('.admin-row').first().innerText(), /Paused[\s\S]*days kept/);
+  await page.click('[role=tab]:has-text("Give plan")');
+  await page.fill('input[aria-label="Customer email"]', 'friend@example.com');
+  await page.click('button:has-text("Pause / resume")');
+  await page.waitForSelector('#toast:has-text("Resumed")');
+  assert.ok(lic() > Date.now() + 80 * 864e5, 'about three months given back');
+
+  // A used-up coupon is refused
+  await page.click('button:has-text("Sign out")');
+  await page.goto(`${base}#plan`);
+  await page.click('summary:has-text("Have a coupon?")');
+  await page.fill('input[aria-label="Coupon email"]', 'other@example.com');
+  await page.fill('input[aria-label="Coupon code"]', 'FRIENDS-3M');
+  await page.click('button:has-text("Apply coupon")');
+  await page.waitForSelector('text=not valid, has expired or has been used up');
+  assert.deepStrictEqual(errors.filter((e) => !/403/.test(e)), []);
   await ctx.close();
 });

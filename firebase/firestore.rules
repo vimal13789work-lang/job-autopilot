@@ -6,6 +6,8 @@ rules_version = '2';
 //   payments/{hash}  public: a customer may send "I have paid" (validated); admins read and handle
 //   grants/{id}      admins only: full subscription history (email, amount, UPI ID, time); append-only
 //   admins/{email}   admins read; only the owner adds or removes admins
+//   coupons/{CODE}   admins only; customers can only quote a code in a request (checked here, never listed)
+//   settings/announcement  public get; admins write (in-app banner)
 //
 // An admin must sign in with Firebase Authentication AND have a verified email.
 // The owner email below must match ownerEmail in web/js/config.js.
@@ -49,10 +51,12 @@ service cloud.firestore {
 
     function validGrant(d) {
       return d.keys().hasAll(['email', 'plan', 'source', 'amount', 'expiresAt', 'grantedAt', 'grantedBy'])
-        && d.keys().hasOnly(['email', 'plan', 'source', 'amount', 'expiresAt', 'grantedAt', 'grantedBy', 'payerUpi', 'utr', 'note'])
+        && d.keys().hasOnly(['email', 'plan', 'source', 'amount', 'expiresAt', 'grantedAt', 'grantedBy', 'payerUpi', 'utr', 'note', 'coupon', 'pausedDays'])
         && isEmail(d.email)
-        && (isPlan(d.plan) || d.plan == 'revoked')
-        && d.source in ['upi', 'other', 'free', 'revoke']
+        && (isPlan(d.plan) || d.plan in ['revoked', 'paused'])
+        && d.source in ['upi', 'other', 'free', 'revoke', 'pause', 'resume', 'coupon']
+        && (!('pausedDays' in d) || (d.pausedDays is int && d.pausedDays > 0 && d.pausedDays <= 3660))
+        && optStr(d, 'coupon', 20)
         && d.amount is int && d.amount >= 0 && d.amount <= 1000000
         && d.expiresAt is timestamp
         && d.grantedAt == request.time
@@ -66,16 +70,31 @@ service cloud.firestore {
       allow update, delete: if false; // history is never changed
     }
 
+    // A customer's request: either a UPI payment (12-digit UTR) or a valid coupon code
     function validRequest(d) {
-      return d.keys().hasAll(['email', 'utr', 'amount', 'days', 'status', 'createdAt'])
-        && d.keys().hasOnly(['email', 'utr', 'payerUpi', 'amount', 'days', 'status', 'createdAt'])
+      return d.keys().hasAll(['email', 'amount', 'days', 'status', 'createdAt'])
+        && d.keys().hasOnly(['email', 'utr', 'payerUpi', 'coupon', 'amount', 'days', 'status', 'createdAt'])
         && isEmail(d.email)
-        && d.utr is string && d.utr.matches('^[0-9]{12}$')
         && optStr(d, 'payerUpi', 100)
-        && d.amount is int && d.amount > 0 && d.amount <= 100000
-        && d.days is int && d.days > 0 && d.days <= 366
+        && d.days is int && d.days > 0 && d.days <= 3660
         && d.status == 'pending'
-        && d.createdAt == request.time;
+        && d.createdAt == request.time
+        && (paidRequest(d) || couponRequest(d));
+    }
+    function paidRequest(d) {
+      return 'utr' in d && !('coupon' in d)
+        && d.utr is string && d.utr.matches('^[0-9]{12}$')
+        && d.amount is int && d.amount > 0 && d.amount <= 100000;
+    }
+    function couponRequest(d) {
+      return 'coupon' in d && !('utr' in d)
+        && d.coupon is string && d.coupon.matches('^[A-Z0-9-]{3,20}$')
+        && d.amount == 0
+        && usableCoupon(d.coupon);
+    }
+    function usableCoupon(code) {
+      let c = get(/databases/$(database)/documents/coupons/$(code)).data;
+      return c.active == true && c.uses < c.maxUses && c.expiresAt > request.time;
     }
 
     match /payments/{id} {
@@ -88,6 +107,37 @@ service cloud.firestore {
         && request.resource.data.status in ['approved', 'rejected']
         && request.resource.data.handledAt == request.time
         && request.resource.data.handledBy == myEmail();
+    }
+
+    function validCoupon(d) {
+      return d.keys().hasAll(['plan', 'maxUses', 'uses', 'expiresAt', 'active', 'createdAt', 'createdBy'])
+        && d.keys().hasOnly(['plan', 'maxUses', 'uses', 'expiresAt', 'active', 'createdAt', 'createdBy', 'note'])
+        && isPlan(d.plan)
+        && d.maxUses is int && d.maxUses >= 1 && d.maxUses <= 10000
+        && d.uses is int && d.uses >= 0 && d.uses <= d.maxUses
+        && d.expiresAt is timestamp && d.active is bool
+        && d.createdAt is timestamp && d.createdBy is string
+        && optStr(d, 'note', 200);
+    }
+
+    match /coupons/{code} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isAdmin() && code.matches('^[A-Z0-9-]{3,20}$') && validCoupon(request.resource.data)
+        && request.resource.data.uses == 0 && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == myEmail();
+      allow update: if isAdmin() && validCoupon(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses', 'active', 'maxUses', 'expiresAt', 'note']);
+    }
+
+    match /settings/announcement {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['text', 'level', 'active', 'updatedAt', 'updatedBy'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 280
+        && request.resource.data.level in ['info', 'warning']
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == myEmail();
     }
 
     match /admins/{email} {

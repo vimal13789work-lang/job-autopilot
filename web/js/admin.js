@@ -3,7 +3,7 @@
 // which allow only the owner and the admins they add (with a verified email).
 import { CONFIG } from './config.js';
 import * as A from './admin-api.js';
-import { PLANS, SOURCES, LIFETIME_END, planLabel, sourceLabel, planForDays, summarize, usedUtr, isUpiId } from './core/admin.js';
+import { PLANS, SOURCES, LIFETIME_END, planLabel, sourceLabel, planForDays, summarize, usedUtr, usedCoupon, couponState, isUpiId } from './core/admin.js';
 
 let tab = 'overview';
 let data = null; // { grants, payments, admins, loadedAt }
@@ -23,8 +23,8 @@ export function renderAdmin(root, ui) {
   const kv = (k, v) => v && h('div', { class: 'kv' }, h('span', { class: 'muted' }, `${k}: `), v);
 
   async function load() {
-    const [grants, payments, admins] = await Promise.all([A.listGrants(), A.listPayments(), A.listAdmins()]);
-    data = { grants, payments, admins, loadedAt: new Date().toISOString() };
+    const [grants, payments, admins, coupons, announcement] = await Promise.all([A.listGrants(), A.listPayments(), A.listAdmins(), A.listCoupons(), A.getAnnouncement()]);
+    data = { grants, payments, admins, coupons, announcement, loadedAt: new Date().toISOString() };
   }
 
   function view() {
@@ -45,7 +45,7 @@ export function renderAdmin(root, ui) {
       return [h('h2', {}, 'Admin'), h('div', { class: 'card muted' }, 'Loading…')];
     }
     const pending = data.payments.filter((p) => p.status === 'pending');
-    const tabs = [['overview', 'Overview'], ['requests', `Requests${pending.length ? ` (${pending.length})` : ''}`], ['give', 'Give plan'], ['customers', 'Customers'], ['history', 'History'], ['admins', 'Admins']];
+    const tabs = [['overview', 'Overview'], ['requests', `Requests${pending.length ? ` (${pending.length})` : ''}`], ['give', 'Give plan'], ['customers', 'Customers'], ['history', 'History'], ['coupons', 'Coupons'], ['announce', 'Announce'], ['admins', 'Admins']];
     return [
       h('div', { class: 'bar' }, h('h2', {}, 'Admin'),
         h('div', { class: 'row' },
@@ -53,7 +53,7 @@ export function renderAdmin(root, ui) {
           h('button', { class: 'ghost sm', onclick: () => { A.signOut(); data = null; draw(); } }, 'Sign out'))),
       h('p', { class: 'muted small' }, `Signed in as ${me.email}${A.isOwnerEmail(me.email) ? ' (owner)' : ''}`),
       h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), class: tab === k ? 'on' : '', onclick: () => { tab = k; draw(); } }, label))),
-      { overview, requests, give, customers, history, admins }[tab](pending),
+      { overview, requests, give, customers, history, coupons, announce, admins }[tab](pending),
     ];
   }
 
@@ -97,20 +97,27 @@ export function renderAdmin(root, ui) {
         pending.length ? pending.map(requestCard) : h('p', { class: 'muted' }, 'No requests waiting.')),
       handled.length && h('div', { class: 'card' }, h('h3', {}, 'Handled'),
         handled.map((p) => h('div', { class: 'admin-row' }, h('b', {}, p.email), h('span', { class: `chip ${p.status === 'approved' ? 'ok' : 'bad'}` }, p.status),
-          h('div', { class: 'muted small' }, `${rupees(p.amount)} · UTR ${p.utr} · ${when(p.handledAt)}${p.handledBy ? ` by ${p.handledBy}` : ''}`)))),
+          h('div', { class: 'muted small' }, `${p.coupon ? `Coupon ${p.coupon}` : `${rupees(p.amount)} · UTR ${p.utr}`} · ${when(p.handledAt)}${p.handledBy ? ` by ${p.handledBy}` : ''}`)))),
     ];
   }
 
   function requestCard(p) {
-    const plan = h('select', { 'aria-label': 'Plan to give' }, PLANS.map((x) => h('option', { value: x.code, selected: x.code === planForDays(p.days) }, x.label)));
-    const dup = usedUtr(data.grants, p.utr);
+    const coupon = p.coupon ? data.coupons.find((c) => c.id === p.coupon) : null;
+    const cState = p.coupon ? couponState(coupon) : null;
+    const plan = h('select', { 'aria-label': 'Plan to give' }, PLANS.map((x) => h('option', { value: x.code, selected: x.code === (coupon?.plan || planForDays(p.days)) }, x.label)));
+    const dup = p.utr ? usedUtr(data.grants, p.utr) : usedCoupon(data.grants, p.email, p.coupon);
     return h('div', { class: 'admin-req' },
-      h('div', { class: 'bar' }, h('b', {}, p.email), h('span', { class: 'tag' }, rupees(p.amount))),
-      kv('UTR', p.utr), kv('Paid from', p.payerUpi), kv('Received', when(p.createdAt)), kv('Asked for', `${p.days} days`),
-      dup && h('div', { class: 'banner bad small' }, 'This transaction ID was already used for an earlier plan. Check before approving.'),
+      h('div', { class: 'bar' }, h('b', {}, p.email), h('span', { class: 'tag' }, p.coupon ? 'Coupon' : rupees(p.amount))),
+      kv('UTR', p.utr), kv('Paid from', p.payerUpi),
+      p.coupon && kv('Coupon', `${p.coupon} (${cState}${coupon ? `, ${coupon.uses || 0}/${coupon.maxUses} used, gives ${planLabel(coupon.plan)}` : ''})`),
+      kv('Received', when(p.createdAt)), !p.coupon && kv('Asked for', `${p.days} days`),
+      dup && h('div', { class: 'banner bad small' }, p.utr ? 'This transaction ID was already used for an earlier plan. Check before approving.' : 'This email has already used this coupon.'),
+      cState && cState !== 'valid' && h('div', { class: 'banner bad small' }, `This coupon is ${cState} now.`),
       h('div', { class: 'row wrap' }, plan,
         h('button', { onclick: (e) => busy(e.target, async () => {
-          const r = await A.grant({ email: p.email, plan: plan.value, source: 'upi', amount: p.amount, payerUpi: p.payerUpi || '', utr: p.utr, paymentId: p.id });
+          const r = await A.grant(p.coupon
+            ? { email: p.email, plan: plan.value, source: 'coupon', amount: 0, coupon: p.coupon, paymentId: p.id }
+            : { email: p.email, plan: plan.value, source: 'upi', amount: p.amount, payerUpi: p.payerUpi || '', utr: p.utr, paymentId: p.id });
           ui.toast(`Approved. ${r.email} is active until ${day(r.expiresAt)}.`); await load(); draw();
         }) }, 'Approve'),
         h('button', { class: 'ghost', onclick: (e) => { if (!ui.confirmAction(`Reject the request from ${p.email}?`)) return; busy(e.target, async () => { await A.rejectPayment(p.id); ui.toast('Rejected'); await load(); draw(); }); } }, 'Reject')));
@@ -145,6 +152,18 @@ export function renderAdmin(root, ui) {
           ui.toast(`Done. ${r.email} is active ${r.expiresAt === LIFETIME_END ? 'for life' : `until ${day(r.expiresAt)}`}.`); await load(); prefill = ''; draw();
         }) }, 'Give plan'),
         h('button', { class: 'ghost', onclick: (e) => busy(e.target, check) }, 'Check'),
+        h('button', { class: 'ghost', onclick: (e) => busy(e.target, async () => {
+          const row = summarize(data.grants).rows.find((r) => r.email === email.value.trim().toLowerCase());
+          if (row?.plan === 'paused') {
+            const r = await A.resumePlan(row.email, row.pausedDays, row.lastPlan);
+            ui.toast(`Resumed. Active until ${day(r.expiresAt)}.`);
+          } else {
+            if (!ui.confirmAction(`Pause the plan for ${email.value}? The days left are kept and given back when you resume.`)) return;
+            const r = await A.pausePlan(email.value);
+            ui.toast(`Paused with ${r.pausedDays} days kept.`);
+          }
+          await load(); draw();
+        }) }, 'Pause / resume'),
         h('button', { class: 'ghost danger', onclick: (e) => { if (!ui.confirmAction(`End the plan for ${email.value}? They will lose access to search.`)) return; busy(e.target, async () => { await A.revoke(email.value); ui.toast('Plan ended'); await load(); draw(); }); } }, 'End plan')),
       status);
   }
@@ -157,8 +176,8 @@ export function renderAdmin(root, ui) {
       const s = q.value.trim().toLowerCase();
       const shown = rows.filter((r) => !s || r.email.includes(s) || (r.payerUpi || '').includes(s));
       list.replaceChildren(...(shown.length ? shown.map((r) => h('div', { class: 'admin-row' },
-        h('div', { class: 'bar' }, h('b', {}, r.email), h('span', { class: `chip ${r.active ? 'ok' : 'bad'}` }, r.active ? 'Active' : r.plan === 'revoked' ? 'Ended' : 'Expired')),
-        h('div', { class: 'small' }, `${planLabel(r.plan)} · ${sourceLabel(r.source)} · ${r.plan === 'revoked' ? '' : r.expiresAt === LIFETIME_END ? 'never ends' : `${r.active ? 'until' : 'ended'} ${day(r.expiresAt)}`}`),
+        h('div', { class: 'bar' }, h('b', {}, r.email), h('span', { class: `chip ${r.active ? 'ok' : 'bad'}` }, r.active ? 'Active' : { revoked: 'Ended', paused: 'Paused' }[r.plan] || 'Expired')),
+        h('div', { class: 'small' }, r.plan === 'paused' ? `Paused · ${r.pausedDays} days kept` : `${planLabel(r.plan)} · ${sourceLabel(r.source)} · ${r.plan === 'revoked' ? '' : r.expiresAt === LIFETIME_END ? 'never ends' : `${r.active ? 'until' : 'ended'} ${day(r.expiresAt)}`}`),
         h('div', { class: 'muted small' }, `Paid in total ${rupees(r.totalPaid)}${r.lastPaidAt ? ` · last ${rupees(r.lastAmount)} on ${when(r.lastPaidAt)}` : ''}${r.payerUpi ? ` · UPI ${r.payerUpi}` : ''} · customer since ${day(r.firstAt)}`),
         h('button', { class: 'ghost sm', onclick: () => { prefill = r.email; tab = 'give'; draw(); } }, 'Extend or end'))) : [h('p', { class: 'muted' }, s ? 'No match.' : 'No customers yet.')]));
     };
@@ -181,6 +200,40 @@ export function renderAdmin(root, ui) {
         h('div', { class: 'bar' }, h('b', {}, g.email), h('span', { class: 'tag' }, g.amount ? rupees(g.amount) : g.plan === 'revoked' ? 'Ended' : 'Free')),
         h('div', { class: 'small' }, `${when(g.grantedAt)} · ${planLabel(g.plan)} · ${sourceLabel(g.source)}${g.plan !== 'revoked' ? ` · until ${day(g.expiresAt)}` : ''}`),
         h('div', { class: 'muted small' }, [g.payerUpi && `UPI ${g.payerUpi}`, g.utr && `Ref ${g.utr}`, g.grantedBy && `by ${g.grantedBy}`, g.note].filter(Boolean).join(' · ')))) : h('p', { class: 'muted' }, 'Nothing yet.'));
+  }
+
+  function coupons() {
+    const code = h('input', { type: 'text', maxlength: '20', placeholder: 'Code, e.g. FRIENDS3M', 'aria-label': 'Coupon code' });
+    const plan = h('select', { 'aria-label': 'Coupon gives' }, PLANS.map((x) => h('option', { value: x.code }, x.label)));
+    const uses = h('input', { type: 'number', min: '1', max: '10000', value: '10', 'aria-label': 'How many people can use it' });
+    const valid = h('input', { type: 'number', min: '1', max: '3660', value: '30', 'aria-label': 'Valid for days' });
+    const note = h('input', { type: 'text', maxlength: '200', placeholder: 'Note (optional)', 'aria-label': 'Coupon note' });
+    return h('div', { class: 'card' }, h('h3', {}, 'Coupon codes'),
+      h('p', { class: 'muted small' }, 'A coupon gives a free plan. The customer enters it on the Plan page; it arrives under Requests for you to approve, and the rules refuse codes that are off, expired or used up.'),
+      data.coupons.length ? data.coupons.map((c) => {
+        const st = couponState(c);
+        return h('div', { class: 'admin-row' },
+          h('div', { class: 'bar' }, h('b', {}, c.id), h('span', { class: `chip ${st === 'valid' ? 'ok' : 'bad'}` }, st)),
+          h('div', { class: 'small' }, `Gives ${planLabel(c.plan)} · used ${c.uses || 0} of ${c.maxUses} · valid until ${day(c.expiresAt)}${c.note ? ` · ${c.note}` : ''}`),
+          h('div', { class: 'row wrap' },
+            h('button', { class: 'ghost sm', onclick: (e) => busy(e.target, async () => { await A.setCouponActive(c.id, !c.active); await load(); draw(); }) }, c.active ? 'Turn off' : 'Turn on'),
+            h('button', { class: 'ghost sm danger', onclick: (e) => { if (!ui.confirmAction(`Delete coupon ${c.id}?`)) return; busy(e.target, async () => { await A.deleteCoupon(c.id); await load(); draw(); }); } }, 'Delete')));
+      }) : h('p', { class: 'muted' }, 'No coupons yet.'),
+      h('h3', { class: 'hub-h' }, 'New coupon'), code, h('div', { class: 'grid2' }, plan, uses), h('label', { class: 'small' }, 'Valid for (days) ', valid), note,
+      h('button', { onclick: (e) => busy(e.target, async () => { const c = await A.createCoupon({ code: code.value, plan: plan.value, maxUses: uses.value, validDays: valid.value, note: note.value }); ui.toast(`Coupon ${c} created`); await load(); draw(); }) }, 'Create coupon'));
+  }
+
+  function announce() {
+    const a = data.announcement || {};
+    const text = h('textarea', { maxlength: '280', rows: '3', placeholder: 'e.g. New: Skill Hub learning paths are live!', 'aria-label': 'Announcement text' });
+    text.value = a.text || '';
+    const level = h('select', { 'aria-label': 'Announcement style' }, [['info', 'Information'], ['warning', 'Important']].map(([v, l]) => h('option', { value: v, selected: a.level === v }, l)));
+    const save = (active) => (e) => busy(e.target, async () => { await A.setAnnouncement({ text: text.value, level: level.value, active }); ui.toast(active ? 'Announcement is live for all users' : 'Announcement hidden'); await load(); draw(); });
+    return h('div', { class: 'card' }, h('h3', {}, 'Announcement for all users'),
+      h('p', { class: 'muted small' }, 'Shown as a banner on the Home page of every user (they can close it). Plain text only, up to 280 characters.'),
+      h('p', { class: 'small' }, a.active ? `Live now (since ${when(a.updatedAt)}).` : 'Nothing is shown right now.'),
+      text, level,
+      h('div', { class: 'row wrap' }, h('button', { onclick: save(true) }, 'Publish'), a.active && h('button', { class: 'ghost', onclick: save(false) }, 'Hide')));
   }
 
   function admins() {

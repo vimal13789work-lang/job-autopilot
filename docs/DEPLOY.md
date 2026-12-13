@@ -82,9 +82,11 @@ Open **https://jobs.privacy360.online/#admin** and sign in. There is no link to 
 |---|---|
 | Overview | Active subscribers (and how many are free), requests waiting, money earned this month and in total, plans ending in 5 days |
 | Requests | "I have paid" requests to approve or reject; recently handled ones |
-| Give plan | Give or extend a plan by email: 1, 2, 3 or 6 months, 1 year or lifetime; paid by UPI, paid another way, or free for family and friends; amount, payer UPI ID, reference and a note. Also **Check** and **End plan** |
+| Give plan | Give or extend a plan by email: 1, 2, 3 or 6 months, 1 year or lifetime; paid by UPI, paid another way, or free for family and friends; amount, payer UPI ID, reference and a note. Also **Check**, **Pause / resume** (keeps the days left and gives them back later) and **End plan** |
 | Customers | Every customer: active or not, plan, end date, total paid, last payment date and time, UPI ID; searchable |
 | History | Every plan given, extended or ended, with date, time and which admin did it; cannot be edited; **Download CSV** for accounts |
+| Coupons | Create codes that give a free plan (for example FRIENDS3M = 3 months), with how many people can use them and until when; turn off or delete. Customers enter a code under **Have a coupon?** on the Plan page; it arrives under Requests, and codes that are off, expired or used up are refused by the rules |
+| Announce | A short banner shown on every user's Home page (for example a new feature or downtime); publish or hide |
 | Admins | The owner adds or removes admins. Add their email here, then create their login under *Authentication → Users*; they verify their email on first sign-in |
 
 **What is stored in Firestore:** for customers who pay or are given a plan, their email, plan, amount, the UPI ID they paid from and the transaction reference, with dates and times. Only admins can read it. The public licence record the app checks still holds only a hash and an expiry date. CVs, job data and API keys never leave the user's device.

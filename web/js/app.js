@@ -8,7 +8,7 @@ import { skillGap, weeklyStats, dueReminders, appliedOn } from './core/insights.
 import { PROVIDERS, jobKey, safeUrl } from './search.js';
 import { extractText, MAX_CV_BYTES } from './cv-reader.js';
 import { SKILLS } from './core/skills.js';
-import { CONFIG, lookupLicense, submitPaymentRequest } from './licensing.js';
+import { CONFIG, lookupLicense, submitPaymentRequest, submitCouponRequest, fetchAnnouncement } from './licensing.js';
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
 import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
@@ -51,6 +51,7 @@ const DEFAULT_STATE = () => ({
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: emptyLearning(),
+  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '',
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -97,6 +98,7 @@ const plan = () => licenseStatus(state, CONFIG);
 function start() {
   if (CONFIG.licensingEnabled && !state.trialStartedAt) { state.trialStartedAt = new Date().toISOString(); save(); }
   refreshLicense(false);
+  refreshAnnouncement();
   $('#lock').hidden = true;
   $('#app').hidden = false;
   if (!started) { window.addEventListener('hashchange', render); started = true; }
@@ -189,11 +191,30 @@ function render() {
 }
 
 // ---------- Home / dashboard ----------
+function announcementBanner() {
+  const a = state.announcement;
+  if (!a?.text || state.dismissedAnnouncement === a.updatedAt) return null;
+  return h('div', { class: `card banner ${a.level === 'warning' ? 'bad' : ''} announce`, role: 'status' },
+    h('span', {}, a.text),
+    h('button', { class: 'ghost sm', 'aria-label': 'Close announcement', onclick: () => { state.dismissedAnnouncement = a.updatedAt; save(); render(); } }, '×'));
+}
+
+// Owner's announcement (admin page), checked at most every hour
+async function refreshAnnouncement() {
+  if (state.announcementCheckedAt && Date.now() - Date.parse(state.announcementCheckedAt) < 3600e3) return;
+  try {
+    state.announcement = await fetchAnnouncement();
+    state.announcementCheckedAt = new Date().toISOString();
+    save();
+    if (route().name === 'home') render();
+  } catch { /* offline: keep the last one */ }
+}
+
 function viewHome() {
   if (!state.profile) {
-    return h('div', { class: 'card hero' }, h('h2', {}, 'Welcome to Job Autopilot'),
+    return [announcementBanner(), h('div', { class: 'card hero' }, h('h2', {}, 'Welcome to Job Autopilot'),
       h('p', {}, 'Upload your CV to get started. It is read on this device and never uploaded anywhere.'),
-      h('button', { onclick: () => go('#cv') }, 'Upload CV'));
+      h('button', { onclick: () => go('#cv') }, 'Upload CV'))];
   }
   const { rows, totals } = weeklyStats(jobs());
   const today = appliedOn(jobs());
@@ -201,6 +222,7 @@ function viewHome() {
   const goal = state.settings.dailyGoal;
   const stat = (label, value, sub) => h('div', { class: 'stat' }, h('div', { class: 'stat-v' }, String(value)), h('div', { class: 'stat-l' }, label), sub && h('div', { class: 'stat-s' }, sub));
   return [
+    announcementBanner(),
     planBanner(),
     h('div', { class: 'bar' }, h('h2', {}, `Hello${state.profile.name ? `, ${state.profile.name.split(' ')[0]}` : ''}`),
       h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs')),
@@ -840,6 +862,21 @@ function paidCard() {
     h('p', { class: 'muted small' }, 'Your email, transaction ID, UPI ID and the amount are stored securely for billing and are visible only to the site owner. Your CV and job data never leave your device.'));
 }
 
+function couponCard() {
+  const email = h('input', { type: 'email', autocomplete: 'email', placeholder: 'Email for the plan', 'aria-label': 'Coupon email', value: state.licenseEmail || '' });
+  const code = h('input', { type: 'text', maxlength: '20', autocomplete: 'off', placeholder: 'Coupon code', 'aria-label': 'Coupon code' });
+  const msg = h('div', { class: 'note' });
+  const send = h('button', { class: 'ghost', onclick: async () => {
+    send.disabled = true; msg.textContent = '';
+    try {
+      const r = await submitCouponRequest({ email: email.value, coupon: code.value });
+      state.licenseEmail = r.email; await saveNow();
+      code.value = ''; msg.textContent = 'Coupon accepted. Your plan will be activated shortly; then press Activate below.';
+    } catch (e) { msg.textContent = e.message; } finally { send.disabled = false; }
+  } }, 'Apply coupon');
+  return h('details', { class: 'card' }, h('summary', {}, 'Have a coupon?'), email, code, send, msg);
+}
+
 function viewPlan() {
   if (!CONFIG.licensingEnabled) return [h('h2', {}, 'Plan'), h('div', { class: 'card' }, 'Job Autopilot is free to use on this site.')];
   const p = plan();
@@ -878,6 +915,7 @@ function viewPlan() {
       ] : h('div', { class: 'muted small' }, 'Payment details will appear here soon.'),
       CONFIG.supportContact && h('div', { class: 'muted small' }, `Questions: ${CONFIG.supportContact}`)),
     payReady && paidCard(),
+    CONFIG.licensingEnabled && couponCard(),
     h('div', { class: 'card' }, h('h3', {}, 'Activate'), h('p', { class: 'muted small' }, 'Checking your plan sends only a one-way code (hash) of your email.'),
       h('div', { class: 'row' }, email, activate), msg,
       state.licenseEmail && h('button', { class: 'ghost sm', onclick: async () => { await refreshLicense(true); toast('Checked'); render(); } }, 'Check again')),
@@ -960,4 +998,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 boot().catch((e) => { document.body.textContent = `Could not start: ${e.message}`; });
 
 // Test hook, only when served from this machine (never on the public site)
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__ja = { get state() { return state; }, runSearch, tick };
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__ja = { get state() { return state; }, runSearch, tick, refreshAnnouncement };

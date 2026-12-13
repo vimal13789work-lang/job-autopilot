@@ -71,6 +71,8 @@ Limits to be aware of: clearing browser data deletes everything (use backups), a
 | Licence records | Forged or edited licences | Only admins (or the owner's service-account script) can write; the rules check field names, plan values and server timestamps. |
 | Subscription history | Tampering or cover-up | `grants` is append-only (update and delete denied); each record carries the server time and the admin's email, enforced by the rules. |
 | Payment requests | Fake "I have paid" requests | Anyone may send one (validated: 12-digit UTR, sizes, status `pending`), but it activates nothing. Admins match the UTR in their bank app; reused UTRs are flagged. Customers cannot read requests back. |
+| Coupons | Guessing or reusing codes | Codes are not readable by the public. A coupon request is accepted by the rules only if that exact code is on, not expired and not used up; each approval counts a use, and the rules refuse going over the limit. Approval stays manual. |
+| Announcement | Defacement or script injection | Only admins can write it (280 characters, plain text); the app shows it with `textContent`, never as HTML. |
 | Admin sessions | Token theft | Tokens are kept in memory only (never in storage or cookies); closing the tab signs out. Strict CSP blocks injected scripts. |
 | Licence records | Enumeration | Public `get` only for a 64-character hex id; `list` is admin-only. |
 | Admin key | Leak through the repository | `*service-account*.json` is git-ignored; the script warns if the key file is readable by other users. |

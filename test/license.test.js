@@ -187,7 +187,12 @@ test('Firestore rules: public can only read one licence and send a payment reque
   // admins: only the owner manages them
   assert.match(block('admins'), /allow create: if isOwner\(\)/);
   assert.match(block('admins'), /allow delete: if isOwner\(\);/);
+  // coupons: admins only; customers can only quote a valid code inside a request
+  assert.match(block('coupons'), /allow get, list, delete: if isAdmin\(\);/);
+  assert.match(rules, /c\.active == true && c\.uses < c\.maxUses && c\.expiresAt > request\.time/);
+  assert.match(rules, /match \/settings\/announcement \{\s*allow get: if true;\s*allow create, update: if isAdmin\(\)/);
   // every read rule is gated: no rule opens reads to everyone
   assert.doesNotMatch(rules, /allow (read|list)[^;]*: if true/);
+  assert.strictEqual((rules.match(/allow get: if true;/g) || []).length, 1, 'only the announcement is public');
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
 });

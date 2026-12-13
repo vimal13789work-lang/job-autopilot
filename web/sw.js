@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so the app opens offline.
 // It never caches or touches API requests (those go straight to the network).
-const VERSION = 'ja-v6';
+const VERSION = 'ja-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/config.js', 'js/licensing.js', 'js/core/license.js', 'js/core/admin.js', 'js/core/courses.js', 'js/data/courses.js', 'js/data/paths.js', 'js/data/interview.js', 'js/core/learning.js', 'js/db.js', 'js/search.js', 'js/cv-reader.js',
