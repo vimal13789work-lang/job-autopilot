@@ -144,3 +144,17 @@ th { width: 30%; color: var(--muted); font-weight: 500; }
 .steps { margin: 0; padding-left: 20px; }
 .steps li { margin: 4px 0; }
 code { background: var(--chip); padding: 1px 6px; border-radius: 4px; word-break: break-all; }
+
+.hub-filters .row { margin-top: 10px; }
+.hub-h { margin: 18px 0 4px; font-size: 17px; }
+.course-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.course h3 { margin: 0; font-size: 16px; }
+.course h3 a { color: inherit; }
+.tag.free { color: var(--ok); }
+.tag.paid { color: var(--warn); }
+.chip.cred { font-weight: 600; }
+.chip.cred.certificate, .chip.cred.credly { background: color-mix(in srgb, var(--ok) 18%, var(--chip)); }
+.chip.cred.exam { background: color-mix(in srgb, var(--warn) 18%, var(--chip)); }
+.why { color: var(--accent); }
+.course > * + * { margin-top: 6px; }
+.level-select { width: auto; flex: 0 1 auto; }

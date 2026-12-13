@@ -10,6 +10,8 @@ import { extractText, MAX_CV_BYTES } from './cv-reader.js';
 import { SKILLS } from './core/skills.js';
 import { CONFIG, lookupLicense } from './licensing.js';
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
+import { COURSES, REVIEWED } from './data/courses.js';
+import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
 
 // ---------- tiny DOM helper ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -139,12 +141,12 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 
 function render() {
   const r = route();
-  for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs'));
+  for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs') || (r.name === 'skills' && a.dataset.route === 'hub'));
   const due = dueReminders(jobs(), { followUpDays: state.settings.followUpDays }).length;
   $('#nav-badge').textContent = due || '';
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkills, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan }[r.name] || viewHome;
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   window.scrollTo(0, 0);
 }
@@ -377,22 +379,74 @@ function viewJob(id) {
 
 function confirmAction(text) { return window.confirm(text); }
 
-// ---------- Skill gap ----------
-function viewSkills() {
+// ---------- Skill Hub: skill gaps + matching free and paid courses ----------
+const hub = { cost: 'all', level: 'all', credentialOnly: false, query: '' };
+
+function viewSkillHub() {
   const gap = skillGap(jobs(), { minScore: 0 });
-  const relevant = jobs().length;
+  const ranked = rankCourses(COURSES, { profileSkills: state.profile?.skills || [], gaps: gap });
   const max = Math.max(1, ...gap.map((g) => g.count));
+  const listBox = h('div', {});
+
+  const drawList = () => {
+    const list = filterCourses(ranked, hub);
+    const section = (title, help, items) => items.length ? [h('h3', { class: 'hub-h' }, title), help && h('p', { class: 'muted small' }, help), items.map(courseCard)] : null;
+    listBox.replaceChildren(...[
+      section('Close your skill gaps', 'Skills your matching jobs ask for that your CV does not show.', list.filter((c) => c.group === 'gap')),
+      section('Level up your strengths', 'Deepen and certify skills you already have.', list.filter((c) => c.group === 'levelup')),
+      section('Explore more', null, list.filter((c) => c.group === 'explore')),
+      !list.length && h('div', { class: 'empty' }, 'No courses match these filters.'),
+    ].flat(Infinity).filter(Boolean));
+  };
+
+  const seg = (key, opts) => {
+    const w = h('div', { class: 'seg' });
+    const draw = () => w.replaceChildren(...opts.map(([v, label]) => h('button', { class: hub[key] === v ? 'on' : '', onclick: () => { hub[key] = v; draw(); drawList(); } }, label)));
+    draw();
+    return w;
+  };
+  const search = h('input', { type: 'search', placeholder: 'Search courses, skills or providers', value: hub.query, 'aria-label': 'Search courses' });
+  search.addEventListener('input', () => { hub.query = search.value.slice(0, 80); drawList(); });
+  const credOnly = h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: hub.credentialOnly, onchange: (e) => { hub.credentialOnly = e.target.checked; drawList(); } }), ' Only with a certificate or badge');
+  drawList();
+
   return [
-    h('h2', {}, 'Skill-gap report'),
-    h('p', { class: 'muted' }, relevant ? `Based on ${relevant} job${relevant === 1 ? '' : 's'} found for your searches. These skills are asked for but not in your CV, most requested first.` : 'Run a search first; this report is built from the jobs you find.'),
-    gap.length ? h('div', { class: 'card' }, gap.slice(0, 20).map((g) => h('div', { class: 'gap-row' },
-      h('div', { class: 'gap-name' }, g.skill),
-      h('div', { class: 'gap-bar' }, h('div', { class: 'gap-fill', 'data-w': Math.round((g.count / max) * 100) })),
-      h('div', { class: 'gap-n' }, `${g.count} job${g.count === 1 ? '' : 's'} · ${g.share}%`))))
-      : relevant ? h('div', { class: 'empty' }, 'No gaps found: your CV covers the skills these jobs ask for.') : null,
-    gap.length > 0 && h('p', { class: 'muted small' }, 'If you already have one of these skills, add it to your CV and to the Skills list on the CV tab; scores update instantly.'),
+    h('h2', {}, 'Skill Hub'),
+    h('p', { class: 'muted' }, state.profile ? 'Free and paid courses picked for your CV and for the jobs you are finding.' : 'Upload your CV to get courses picked for you. Meanwhile, here are popular free and paid courses.'),
+    gap.length > 0 && h('details', { class: 'card', open: true }, h('summary', {}, `Your skill gaps (from ${jobs().length} job${jobs().length === 1 ? '' : 's'})`),
+      gap.slice(0, 5).map((g) => h('div', { class: 'gap-row' },
+        h('div', { class: 'gap-name' }, g.skill),
+        h('div', { class: 'gap-bar' }, h('div', { class: 'gap-fill', 'data-w': Math.round((g.count / max) * 100) })),
+        h('div', { class: 'gap-n' }, `${g.count} job${g.count === 1 ? '' : 's'} · ${g.share}%`))),
+      h('p', { class: 'muted small' }, 'If you already have one of these skills, add it to your CV and to the Skills list on the CV tab; scores update instantly.')),
+    h('div', { class: 'card hub-filters' },
+      search,
+      h('div', { class: 'row wrap' }, seg('cost', [['all', 'All'], ['free', 'Free'], ['paid', 'Paid']]),
+        h('select', { 'aria-label': 'Level', class: 'level-select', onchange: (e) => { hub.level = e.target.value; drawList(); } },
+          [['all', 'Any level'], ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([v, label]) => h('option', { value: v, selected: hub.level === v }, label)))),
+      credOnly),
+    listBox,
+    h('p', { class: 'muted small' }, `Course details were checked on ${fmtDay(REVIEWED)}. Prices and certificate rules can change, so confirm on the provider's site before paying.`),
   ];
 }
+
+function courseCard(c) {
+  const why = c.gapSkills.length ? `Fills your gap: ${c.gapSkills.join(', ')}` : c.haveSkills.length ? `Builds on: ${c.haveSkills.join(', ')}` : null;
+  return h('div', { class: 'card course' },
+    h('div', { class: 'course-head' },
+      h('h3', {}, link(c.url, c.title)),
+      h('span', { class: `tag ${c.cost === 'free' ? 'free' : 'paid'}` }, c.cost === 'free' ? 'Free' : 'Paid')),
+    h('div', { class: 'meta' }, [c.provider, cap(c.level), c.hours ? `~${c.hours} h` : null, c.format === 'docs' ? 'Docs' : c.format === 'exam' ? 'Exam prep' : 'Self-paced'].filter(Boolean).join(' · ')),
+    h('div', { class: 'chips' },
+      h('span', { class: `chip cred ${c.credential}` }, CREDENTIAL_LABEL[c.credential]),
+      c.popular && h('span', { class: 'chip' }, 'Popular'),
+      c.skills.map((s) => h('span', { class: 'chip' }, s))),
+    h('div', { class: 'small' }, c.credentialNote),
+    h('div', { class: 'small muted' }, c.price),
+    why && h('div', { class: 'small why' }, why));
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- CV ----------
 function viewCv() {

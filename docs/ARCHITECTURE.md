@@ -185,6 +185,8 @@ flowchart LR
 | `js/core/match.js` | 0–100 score (same formula as the desktop app). |
 | `js/core/tailor.js` | Per-job CV suggestions and cover-letter drafts, using only facts from the CV. |
 | `js/core/insights.js` | Skill-gap ranking, weekly stats, due reminders. Pure functions, tested in Node. |
+| `js/data/courses.js`, `js/core/courses.js` | Skill Hub: a curated course catalogue (each entry: provider link, skills, level, cost, credential type, effort) and the ranking that puts courses for the user's skill gaps first, then ones that build on their existing skills. A test checks every entry uses known skills and HTTPS links. |
+| `js/core/license.js`, `js/licensing.js`, `js/config.js` | Optional subscriptions: trial and plan status, UPI link, and the Firestore lookup by email hash (see DEPLOY.md). |
 | `js/core/crypto.js` | PBKDF2-SHA-256 (600k iterations) → AES-256-GCM via Web Crypto. |
 | `js/db.js` | IndexedDB records `meta`, `state`, `cv`; password lock, re-encryption, wipe; backup files. |
 | `js/search.js` | Job providers behind one interface; only `http(s)` links are kept. |

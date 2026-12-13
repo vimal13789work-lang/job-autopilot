@@ -57,7 +57,7 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 | Approve / reject, daily goal | ✓ | ✓ |
 | Applies automatically | – (opens the listing; you apply and tap *Mark applied*) | ✓ LinkedIn Easy Apply |
 | CV tailoring tips, cover letters | ✓ | – |
-| Skill-gap report, dashboard, reminders | ✓ | – |
+| Skill Hub (gaps + courses), dashboard, reminders | ✓ | – |
 | Password lock, backup and restore | ✓ | – |
 | Where your data lives | Your browser (IndexedDB) | `~/.job-autopilot/` |
 | Server needed | None: static files on GitHub Pages | None |
@@ -84,7 +84,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 <img src="docs/images/web-home.png" alt="Dashboard with stats and reminders" width="200">
 <img src="docs/images/web-jobs.png" alt="Jobs awaiting approval" width="200">
 <img src="docs/images/web-job.png" alt="Job detail with CV tailoring and cover letter" width="200">
-<img src="docs/images/web-skills.png" alt="Skill-gap report" width="200">
+<img src="docs/images/web-hub.png" alt="Skill Hub with skill gaps and courses" width="200">
 </p>
 
 | Feature | What it does |
@@ -94,7 +94,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 | **Approval** | Manual, or auto-approve after a delay you choose. |
 | **CV tailoring** | For each job: coverage %, the employer's exact wording for skills you already have, what to put first, and honest gap notes. |
 | **Cover letters** | Formal or short drafts built only from your real CV data; edit and copy. |
-| **Skill-gap report** | Skills most requested by your matching jobs that your CV lacks. |
+| **Skill Hub** | Your skill gaps plus 40+ hand-picked free and paid courses (Microsoft, Google, AWS, NVIDIA, Hugging Face, Linux Foundation, IBM, Cisco, Kaggle, NPTEL and more), ranked for your CV: what fills your gaps first, then what levels up your strengths. Each course shows cost, level, effort and the credential you get (certificate, Credly badge, badge or certification exam). |
 | **Dashboard** | Applied today vs. goal, totals, response rate and an 8-week chart. |
 | **Reminders** | Automatic follow-up after N days without a reply, interview reminders, custom reminders, optional notifications. |
 | **Password lock** | AES-256-GCM encryption of everything on the device (PBKDF2, 600,000 iterations). |
@@ -232,7 +232,8 @@ job-autopilot/
 │       └── linkedin.js   # LinkedIn search + Easy Apply
 ├── public/               # desktop board UI (HTML, CSS, vanilla JS)
 ├── web/                  # mobile web app (PWA), deployed to GitHub Pages
-│   ├── js/core/          # CV parsing, matching, tailoring, insights, encryption
+│   ├── js/core/          # CV parsing, matching, tailoring, insights, courses, licences, encryption
+│   ├── js/data/          # Skill Hub course catalogue
 │   ├── js/db.js          # on-device IndexedDB storage, lock, backups
 │   ├── js/search.js      # job sources (user's own API keys)
 │   ├── js/config.js      # owner settings: pricing, UPI ID, Firebase (no secrets)
@@ -262,7 +263,8 @@ npm test
 - [x] LinkedIn Easy Apply
 - [x] Application history and activity log
 - [x] Mobile web app (PWA) with on-device storage, password lock and backups
-- [x] CV tailoring tips, cover letters, skill-gap report, dashboard and reminders
+- [x] CV tailoring tips, cover letters, dashboard and reminders
+- [x] Skill Hub: skill gaps with free and paid courses ranked for your CV
 - [ ] Naukri.com support (desktop)
 - [x] Optional paid plans: free trial, UPI payment, Firebase licences (email hashes only)
 - [ ] Export application history to CSV
