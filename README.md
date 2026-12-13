@@ -4,7 +4,7 @@
 
 **Your CV in, matching jobs out, applications sent on your terms.**
 
-A local, privacy-first job search assistant that reads your CV, finds matching openings in the cities you choose, asks for your approval (or auto-approves after a delay you set), and applies through LinkedIn Easy Apply within a daily limit.
+A privacy-first job search assistant that reads your CV, finds matching openings in the cities you choose, asks for your approval (or auto-approves after a delay you set), and helps you apply, with everything stored on your own device.
 
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=nodedotjs&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -21,7 +21,9 @@ A local, privacy-first job search assistant that reads your CV, finds matching o
 ## Contents
 
 - [Why Job Autopilot](#why-job-autopilot)
+- [Two ways to use it](#two-ways-to-use-it)
 - [Features](#features)
+- [Web app (mobile)](#web-app-mobile)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [First-time setup](#first-time-setup)
@@ -45,6 +47,21 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 - **Nothing is guessed.** If a form asks something you haven't answered, the application pauses and asks you.
 - **Your data stays with you.** It runs entirely on your computer, with no account, no cloud server and no password ever entered into the app.
 
+## Two ways to use it
+
+| | **Web app** (phone or browser) | **Desktop app** (laptop) |
+|---|---|---|
+| Install | Open the link, tap *Add to Home screen* | Node.js + `npm start` |
+| Runs on | Any phone or computer | Windows, macOS, Linux |
+| Finds and scores jobs | ✓ (your own free API key) | ✓ |
+| Approve / reject, daily goal | ✓ | ✓ |
+| Applies automatically | – (opens the listing; you apply and tap *Mark applied*) | ✓ LinkedIn Easy Apply |
+| CV tailoring tips, cover letters | ✓ | – |
+| Skill-gap report, dashboard, reminders | ✓ | – |
+| Password lock, backup and restore | ✓ | – |
+| Where your data lives | Your browser (IndexedDB) | `~/.job-autopilot/` |
+| Server needed | None: static files on GitHub Pages | None |
+
 ## Features
 
 | | |
@@ -58,6 +75,45 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 | **Never guesses** | Unknown or sensitive questions pause the application and appear under **Needs input**. Your answer is remembered for next time. |
 | **Full history** | See every application with company, location, date and time, match score, and whether it was auto-approved. Jobs that could not be applied to are listed separately with the reason. |
 | **Pluggable portals** | Each portal is one file behind a common interface, so Naukri and others can be added without touching the rest. |
+
+## Web app (mobile)
+
+A static, installable web app (PWA) in [`web/`](web). It has no server and no database to pay for: GitHub Pages serves the files, and each user's data lives only in their own browser.
+
+<p align="center">
+<img src="docs/images/web-home.png" alt="Dashboard with stats and reminders" width="200">
+<img src="docs/images/web-jobs.png" alt="Jobs awaiting approval" width="200">
+<img src="docs/images/web-job.png" alt="Job detail with CV tailoring and cover letter" width="200">
+<img src="docs/images/web-skills.png" alt="Skill-gap report" width="200">
+</p>
+
+| Feature | What it does |
+|---|---|
+| **On-device CV reading** | PDF, Word or text CVs are read inside the browser; the file is never uploaded. |
+| **Job search** | Uses the user's own free API key (JSearch, which covers LinkedIn, Indeed, Naukri and Glassdoor listings via Google Jobs, or Adzuna). You can also add any job manually. |
+| **Approval** | Manual, or auto-approve after a delay you choose. |
+| **CV tailoring** | For each job: coverage %, the employer's exact wording for skills you already have, what to put first, and honest gap notes. |
+| **Cover letters** | Formal or short drafts built only from your real CV data; edit and copy. |
+| **Skill-gap report** | Skills most requested by your matching jobs that your CV lacks. |
+| **Dashboard** | Applied today vs. goal, totals, response rate and an 8-week chart. |
+| **Reminders** | Automatic follow-up after N days without a reply, interview reminders, custom reminders, optional notifications. |
+| **Password lock** | AES-256-GCM encryption of everything on the device (PBKDF2, 600,000 iterations). |
+| **Backup and restore** | One file, optionally password-encrypted, to move to a new phone. |
+| **Offline** | Works offline after the first visit; installable on Android and iOS. |
+
+### Publish it on GitHub Pages (free)
+
+1. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+2. Push to `main`. The [Deploy web app](.github/workflows/pages.yml) workflow publishes `web/` to `https://<your-user>.github.io/job-autopilot/`.
+
+GitHub Pages is free for public repositories. Private repositories need a paid GitHub plan for Pages.
+
+### Try it locally
+
+```bash
+npm install
+npm run web        # http://127.0.0.1:5173
+```
 
 ## How it works
 
@@ -169,8 +225,14 @@ job-autopilot/
 │   └── portals/
 │       ├── index.js      # portal registry
 │       └── linkedin.js   # LinkedIn search + Easy Apply
-├── public/               # board UI (HTML, CSS, vanilla JS)
-├── test/                 # mock LinkedIn + test suite
+├── public/               # desktop board UI (HTML, CSS, vanilla JS)
+├── web/                  # mobile web app (PWA), deployed to GitHub Pages
+│   ├── js/core/          # CV parsing, matching, tailoring, insights, encryption
+│   ├── js/db.js          # on-device IndexedDB storage, lock, backups
+│   ├── js/search.js      # job sources (user's own API keys)
+│   └── sw.js             # offline support
+├── scripts/              # web build and local server
+├── test/                 # mock LinkedIn, desktop and web test suites
 └── docs/                 # architecture, security, screenshots
 ```
 
@@ -180,7 +242,8 @@ job-autopilot/
 npm test
 ```
 
-The suite runs the complete workflow against a **mock LinkedIn** (search, sign-in, multi-step Easy Apply, pausing on an unknown question, resuming after an answer, external jobs, daily limit and auto-approve timing) and verifies the security controls (token, CSRF, Host header, validation and spoofed uploads).
+- **Desktop:** the complete workflow against a **mock LinkedIn** (search, sign-in, multi-step Easy Apply, pausing on an unknown question, resuming after an answer, external jobs, daily limit and auto-approve timing) plus the security controls (token, CSRF, Host header, validation and spoofed uploads).
+- **Web app:** PDF and Word CV reading under the strict CSP, a full journey in a real browser with the job API mocked (search, approve, apply, tailoring, reminders, skill gap, encrypted backup and restore, password lock), XSS and unsafe-link handling, encryption at rest, and offline use.
 
 ## Roadmap
 
@@ -190,8 +253,10 @@ The suite runs the complete workflow against a **mock LinkedIn** (search, sign-i
 - [x] Daily limit and randomised pacing
 - [x] LinkedIn Easy Apply
 - [x] Application history and activity log
-- [ ] Naukri.com support
-- [ ] Approve from your phone (home Wi-Fi or Telegram/email notifications)
+- [x] Mobile web app (PWA) with on-device storage, password lock and backups
+- [x] CV tailoring tips, cover letters, skill-gap report, dashboard and reminders
+- [ ] Naukri.com support (desktop)
+- [ ] Optional licence keys for paid plans, verified offline
 - [ ] Export application history to CSV
 - [ ] Indeed and other portals
 
@@ -201,6 +266,18 @@ The suite runs the complete workflow against a **mock LinkedIn** (search, sign-i
 <summary><b>Does my CV get uploaded to GitHub or a server?</b></summary>
 
 No. Only the source code is on GitHub. Your CV, answers and LinkedIn session stay in `~/.job-autopilot/` on your computer.
+</details>
+
+<details>
+<summary><b>Can the web app apply on LinkedIn automatically?</b></summary>
+
+No. Browsers do not let a website fill in forms on another website, by design. The web app finds, scores and tracks jobs and prepares your cover letter; you apply on the listing and tap <b>Mark applied</b>. Automatic applying is available in the desktop app.
+</details>
+
+<details>
+<summary><b>What happens to my data if I clear my browser?</b></summary>
+
+The web app's data lives only in your browser, so clearing site data deletes it. Download a backup from <b>Data &amp; privacy</b> regularly.
 </details>
 
 <details>

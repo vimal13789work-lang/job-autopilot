@@ -160,3 +160,55 @@ Register it in `src/portals/index.js` and add its switch to the settings schema.
 - Portals change their pages. Selectors live in one file per portal and the test suite runs against a mock, so a breakage shows up as `failed` with a screenshot in `~/.job-autopilot/screenshots/` and is fixed in one place.
 - Only "Easy Apply" jobs are applied automatically. Others are listed as `external` with a link.
 - Automating a portal can go against its terms of use. See `SECURITY.md` → Account safety.
+
+## 9. Web app (PWA)
+
+The web app in `web/` is a second front end for people who want to use their phone. It is plain static files (HTML, CSS, ES modules) with no build step and no server, deployed to GitHub Pages by `.github/workflows/pages.yml`.
+
+```mermaid
+flowchart LR
+  subgraph Device["User's phone or browser (all data stays here)"]
+    UI["UI<br/>js/app.js"] --> CORE["Core logic<br/>js/core/*"]
+    UI --> DB["LocalDB<br/>js/db.js"]
+    UI --> CVR["CV reader<br/>pdf.js · mammoth"]
+    DB --> IDB[("IndexedDB<br/>optionally AES-256-GCM")]
+    SW["Service worker<br/>sw.js"] -.offline cache.-> UI
+  end
+  PAGES["GitHub Pages<br/>static files only"] -- "HTML, JS, CSS" --> Device
+  UI -- "search with the user's<br/>own API key" --> API["JSearch / Adzuna"]
+```
+
+| Module | Responsibility |
+|---|---|
+| `js/core/skills.js`, `skills-data.js` | Skill detection. `skills-data.js` is generated from `src/skills.js` by `npm run build:web`, and a test fails if it is stale, so both apps share one taxonomy. |
+| `js/core/profile.js` | CV text → profile (same parser as the desktop app; a test asserts identical output). |
+| `js/core/match.js` | 0–100 score (same formula as the desktop app). |
+| `js/core/tailor.js` | Per-job CV suggestions and cover-letter drafts, using only facts from the CV. |
+| `js/core/insights.js` | Skill-gap ranking, weekly stats, due reminders. Pure functions, tested in Node. |
+| `js/core/crypto.js` | PBKDF2-SHA-256 (600k iterations) → AES-256-GCM via Web Crypto. |
+| `js/db.js` | IndexedDB records `meta`, `state`, `cv`; password lock, re-encryption, wipe; backup files. |
+| `js/search.js` | Job providers behind one interface; only `http(s)` links are kept. |
+| `js/cv-reader.js` | In-browser PDF (pdf.js, eval disabled) and DOCX (mammoth) text extraction. |
+| `sw.js` | Caches the app shell for offline use; never touches API requests. |
+
+### Web job lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> new: score >= minimum
+  [*] --> low_match: score < minimum
+  new --> shortlisted: Approve / auto after delay
+  new --> dismissed: Dismiss
+  low_match --> shortlisted: Approve anyway
+  shortlisted --> applied: Mark applied
+  applied --> interview: interview date set
+  interview --> offer
+  applied --> rejected
+  interview --> rejected
+```
+
+Follow-up reminders are derived, not stored: an `applied` job with no reply after `followUpDays` shows up on the dashboard until it is marked *followed up*.
+
+### Why the web app does not auto-apply
+
+Browsers isolate websites from each other (the same-origin policy), so a page on `github.io` cannot open and fill a LinkedIn form. Auto-applying therefore stays in the desktop app, which drives a real browser locally.

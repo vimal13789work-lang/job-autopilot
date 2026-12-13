@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://jsearch.p.rapidapi.com https://api.adzuna.com; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Private job search assistant: match jobs to your CV, track applications and reminders. Everything stays on your device.">
+  <meta name="theme-color" content="#1f6feb">
+  <title>Job Autopilot</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div id="lock" hidden></div>
+  <div id="app" hidden>
+    <header class="top">
+      <a class="brand" href="#home">Job Autopilot</a>
+      <a class="privacy" href="#data" title="Data and privacy">Data &amp; privacy</a>
+    </header>
+    <main id="view"></main>
+    <nav class="bottom" aria-label="Main">
+      <a href="#home" data-route="home">Home <span class="badge" id="nav-badge"></span></a>
+      <a href="#jobs" data-route="jobs">Jobs</a>
+      <a href="#skills" data-route="skills">Skill gap</a>
+      <a href="#cv" data-route="cv">CV</a>
+      <a href="#settings" data-route="settings">Settings</a>
+    </nav>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>Job Autopilot needs JavaScript enabled.</noscript>
+</body>
+</html>
