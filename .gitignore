@@ -1,7 +1,7 @@
 node_modules/
 # User data (CV, browser session, token) must never be committed
 .job-autopilot/
-data/
+/data/
 *.pdf
 *.docx
 .env
