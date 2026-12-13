@@ -20,10 +20,11 @@ export function rankCourses(courses, { profileSkills = [], gaps = [] } = {}) {
   }).sort((a, b) => b.score - a.score || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || a.title.localeCompare(b.title));
 }
 
-export function filterCourses(list, { cost = 'all', level = 'all', credentialOnly = false, query = '' } = {}) {
+export function filterCourses(list, { cost = 'all', level = 'all', credentialOnly = false, query = '', lang = 'all' } = {}) {
   const q = query.trim().toLowerCase();
   return list.filter((c) => (cost === 'all' || c.cost === cost)
     && (level === 'all' || c.level === level)
     && (!credentialOnly || c.credential !== 'none')
+    && (lang === 'all' || (c.lang || ['en']).includes(lang))
     && (!q || `${c.title} ${c.provider} ${c.skills.join(' ')}`.toLowerCase().includes(q)));
 }

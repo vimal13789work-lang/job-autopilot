@@ -84,7 +84,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 <img src="docs/images/web-home.png" alt="Dashboard with stats and reminders" width="200">
 <img src="docs/images/web-jobs.png" alt="Jobs awaiting approval" width="200">
 <img src="docs/images/web-job.png" alt="Job detail with CV tailoring and cover letter" width="200">
-<img src="docs/images/web-hub.png" alt="Skill Hub with skill gaps and courses" width="200">
+<img src="docs/images/web-hub.png" alt="Skill Hub with skill gaps and courses" width="200"> <img src="docs/images/web-hub-paths.png" alt="Skill Hub learning path" width="200">
 </p>
 
 | Feature | What it does |
@@ -94,7 +94,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 | **Approval** | Manual, or auto-approve after a delay you choose. |
 | **CV tailoring** | For each job: coverage %, the employer's exact wording for skills you already have, what to put first, and honest gap notes. |
 | **Cover letters** | Formal or short drafts built only from your real CV data; edit and copy. |
-| **Skill Hub** | Your skill gaps plus 40+ hand-picked free and paid courses (Microsoft, Google, AWS, NVIDIA, Hugging Face, Linux Foundation, IBM, Cisco, Kaggle, NPTEL and more), ranked for your CV: what fills your gaps first, then what levels up your strengths. Each course shows cost, level, effort and the credential you get (certificate, Credly badge, badge or certification exam). |
+| **Skill Hub** | Courses, learning paths and interview prep picked for your CV. 50+ free and paid courses (Microsoft, Google, AWS, NVIDIA, Hugging Face, Linux Foundation, IBM, Cisco, Kaggle, NPTEL, SWAYAM, IIT Bombay Spoken Tutorial and Hindi courses), ranked to fill your skill gaps first, with cost, level, effort, language and credential (certificate, Credly badge, badge, exam). Step-by-step **learning paths** to a role; **progress tracking** (finishing a course adds its skills to your profile and job scores); **certificates and badges** store with *Copy for CV*; **skills in demand** from your recent jobs; a **daily study goal** with streak and reminder; **interview questions** per skill with what a good answer covers. |
 | **Subscriptions and admin page** | Optional paid plans (free trial, UPI payment, "I have paid" form). A private admin page (`#admin`, owner and invited admins only, enforced by Firestore rules) to approve payments, give plans of any length (including free and lifetime), see every customer with amount, payer UPI ID and dates, keep an uneditable history and export it to CSV. |
 | **Dashboard** | Applied today vs. goal, totals, response rate and an 8-week chart. |
 | **Reminders** | Automatic follow-up after N days without a reply, interview reminders, custom reminders, optional notifications. |
