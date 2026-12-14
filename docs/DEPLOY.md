@@ -134,5 +134,5 @@ The Worker (`worker/index.js`) emails the owner when a customer sends "I have pa
 1. Wait until `privacy360.online` shows **Active** in Cloudflare.
 2. Domain → **Email → Email Routing** → enable it (Cloudflare adds the MX and SPF records).
 3. **Destination addresses** → add `vimal13789.work@gmail.com` and click the link in the verification email.
-4. In `wrangler.jsonc`, add the `send_email` binding shown in the comment at the end of the file (Claude can do this), commit and push. Cloudflare deploys it automatically.
+4. The `send_email` binding `NOTIFY` in `wrangler.jsonc` (already added) lets the Worker send to the owner address only. Cloudflare deploys it automatically on every push.
 5. Test: send a request from the Plan page. The email comes from `alerts@privacy360.online`; check Spam the first time and mark it "Not spam".

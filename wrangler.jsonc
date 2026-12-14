@@ -10,8 +10,10 @@
   "vars": {
     "OWNER_EMAIL": "vimal13789.work@gmail.com",
     "SENDER_EMAIL": "alerts@privacy360.online"
-  }
-  // Email alerts: after Email Routing is on for privacy360.online and the owner address is verified,
-  // add this (see docs/DEPLOY.md):
-  // ,"send_email": [{ "name": "NOTIFY", "destination_address": "vimal13789.work@gmail.com" }]
+  },
+  // Owner email alerts for new plan requests (Email Routing is on for privacy360.online and the
+  // owner address is verified). The binding can only send to this one address.
+  "send_email": [
+    { "name": "NOTIFY", "destination_address": "vimal13789.work@gmail.com" }
+  ]
 }
