@@ -21,6 +21,7 @@ import {
   PREP_CHECKLIST, interviewCountdown, upcomingInterviews, nextAction, WEEKDAYS, FORMATS,
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
+import { globalSearch, profileStrength } from './core/search.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
@@ -109,7 +110,7 @@ function start() {
   refreshAnnouncement();
   $('#lock').hidden = true;
   $('#app').hidden = false;
-  if (!started) { window.addEventListener('hashchange', render); started = true; }
+  if (!started) { window.addEventListener('hashchange', render); setupGlobalSearch(); started = true; }
   render();
   clearInterval(ticker);
   ticker = setInterval(tick, 30000);
@@ -247,6 +248,58 @@ function setupCard() {
 }
 
 // Data lives only on this device, so remind the user to keep a backup every two weeks
+// Search everything from the header: jobs, courses, interview questions and pages
+function setupGlobalSearch() {
+  const input = $('#gsearch'); const box = $('#gresults');
+  if (!input || !box) return;
+  let items = []; let active = -1;
+  const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const openItem = (it) => {
+    close(); input.value = ''; input.blur();
+    if (it.kind === 'job') return go(`#job/${encodeURIComponent(it.id)}`);
+    if (it.kind === 'course') { hub.tab = 'courses'; hub.query = it.title; Object.assign(hub, { skill: 'all', provider: 'all', format: 'all', duration: 'all', savedOnly: false, cost: 'all', level: 'all', lang: 'all', credentialOnly: false }); return location.hash === '#hub' ? render() : go('#hub'); }
+    if (it.kind === 'question') { hub.tab = 'interview'; hub.iq = it.title; return location.hash === '#hub' ? render() : go('#hub'); }
+    if (it.tab) hub.tab = it.tab;
+    return location.hash === it.href ? render() : go(it.href);
+  };
+  const draw = () => {
+    const groups = globalSearch(input.value, { jobs: jobs(), courses: allCourses(), questions: { ...questionGroups(), General: GENERAL, 'HR round': HR_ROUND } });
+    items = groups.flatMap((g) => g.items);
+    active = -1;
+    if (!input.value.trim()) return close();
+    box.replaceChildren(...(groups.length ? groups.map((g) => h('div', { class: 'gr-group' }, h('div', { class: 'gr-label' }, g.label),
+      g.items.map((it) => h('button', { type: 'button', class: 'gr-item', role: 'option', onclick: () => openItem(it) }, h('span', { class: 'gr-title' }, it.title), it.sub && h('span', { class: 'gr-sub' }, it.sub)))))
+      : [h('div', { class: 'gr-empty' }, input.value.trim().length < 2 ? 'Type at least 2 letters' : 'Nothing found')]));
+    box.hidden = false; input.setAttribute('aria-expanded', 'true');
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('focus', () => { if (input.value.trim()) draw(); });
+  input.addEventListener('keydown', (e) => {
+    const btns = [...box.querySelectorAll('.gr-item')];
+    if (e.key === 'Escape') { close(); input.blur(); }
+    else if (e.key === 'ArrowDown' && btns.length) { e.preventDefault(); active = (active + 1) % btns.length; btns[active].focus(); }
+    else if (e.key === 'Enter' && items.length) { e.preventDefault(); openItem(items[0]); }
+  });
+  box.addEventListener('keydown', (e) => {
+    const btns = [...box.querySelectorAll('.gr-item')]; const i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) input.focus(); else btns[i - 1].focus(); }
+    else if (e.key === 'Escape') { close(); input.focus(); }
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.gsearch')) close(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { e.preventDefault(); input.focus(); }
+  });
+}
+
+function strengthCard() {
+  const ps = profileStrength(state);
+  if (ps.percent >= 100) return null;
+  return h('div', { class: 'card strength' }, h('div', { class: 'bar' }, h('h3', {}, 'Profile strength'), h('b', {}, `${ps.percent}%`)),
+    h('div', { class: 'progress' }, h('div', { class: 'gap-fill', 'data-w': ps.percent })),
+    h('ul', { class: 'list small' }, ps.next.slice(0, 2).map((x) => h('li', {}, h('a', { href: x.href }, x.text)))));
+}
+
 function backupReminder() {
   if (!jobs().length) return null;
   const days = state.lastBackupAt ? Math.floor((Date.now() - Date.parse(state.lastBackupAt)) / 86400000) : null;
@@ -301,6 +354,7 @@ function viewHome() {
         r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].reminderDone = true; save(); render(); } }, 'Done'))))
         : h('div', { class: 'muted' }, 'Nothing due. Follow-up reminders appear automatically after an application gets no reply.')),
     setupCard(),
+    strengthCard(),
     backupReminder(),
     homeLearning(),
     h('div', { class: 'card' }, h('h3', {}, 'Last 8 weeks'), weeklyChart(rows),

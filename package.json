@@ -4,7 +4,7 @@
   "description": "Local, privacy-first job search and application assistant: matches jobs to your CV, asks for approval, and applies via LinkedIn Easy Apply within a daily limit.",
   "main": "src/index.js",
   "scripts": {
-    "test": "node --test test/run.test.js test/web.test.js test/license.test.js test/courses.test.js test/admin.test.js test/hub.test.js test/tracker.test.js test/messages.test.js test/worker.test.js",
+    "test": "node --test test/run.test.js test/web.test.js test/license.test.js test/courses.test.js test/admin.test.js test/hub.test.js test/tracker.test.js test/messages.test.js test/worker.test.js test/search.test.js",
     "start": "node src/index.js",
     "setup": "npx playwright install chromium",
     "build:web": "node scripts/build-web.js",

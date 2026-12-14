@@ -18,17 +18,22 @@
   <div id="lock" hidden></div>
   <div id="app" hidden>
     <header class="top">
-      <a class="brand" href="#home">Job Autopilot</a>
+      <a class="brand" href="#home"><svg class="ic brand-ic" aria-hidden="true"><use href="icons/sprite.svg#i-spark"/></svg>Job Autopilot</a>
+      <div class="gsearch" role="search">
+        <svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-search"/></svg>
+        <input type="search" id="gsearch" placeholder="Search jobs, courses, questions…" aria-label="Search everything" autocomplete="off" aria-controls="gresults" aria-expanded="false">
+        <div id="gresults" class="gresults" role="listbox" hidden></div>
+      </div>
       <span class="toplinks"><a id="plan-link" class="plan-link" href="#plan" hidden></a><a class="privacy" href="#data" title="Data and privacy">Data &amp; privacy</a></span>
     </header>
     <main id="view"></main>
     <nav class="bottom" aria-label="Main">
-      <a href="#home" data-route="home">Home <span class="badge" id="nav-badge"></span></a>
-      <a href="#jobs" data-route="jobs">Jobs</a>
-      <a href="#hub" data-route="hub">Skill Hub</a>
-      <a href="#cv" data-route="cv">CV</a>
-      <a href="#settings" data-route="settings">Settings</a>
-      <a href="#admin" data-route="admin" id="nav-admin" hidden>Admin</a>
+      <a href="#home" data-route="home"><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-home"/></svg><span>Home</span><span class="badge" id="nav-badge"></span></a>
+      <a href="#jobs" data-route="jobs"><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-jobs"/></svg><span>Jobs</span></a>
+      <a href="#hub" data-route="hub"><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-hub"/></svg><span>Skill Hub</span></a>
+      <a href="#cv" data-route="cv"><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-cv"/></svg><span>CV</span></a>
+      <a href="#settings" data-route="settings"><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-settings"/></svg><span>Settings</span></a>
+      <a href="#admin" data-route="admin" id="nav-admin" hidden><svg class="ic" aria-hidden="true"><use href="icons/sprite.svg#i-admin"/></svg><span>Admin</span></a>
     </nav>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
