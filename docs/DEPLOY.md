@@ -126,3 +126,13 @@ Cloudflare's dashboard now deploys static sites as **Workers with static assets*
 3. Deploy. The site opens at `https://job-autopilot.<your-subdomain>.workers.dev`.
 4. Worker → **Settings → Domains & Routes → Add → Custom domain** → `jobs.privacy360.online` (the domain must be on the same Cloudflare account).
 5. Then restrict the Firebase web key to `https://jobs.privacy360.online/*` (step 5 above).
+
+### Email alerts for new plan requests
+
+The Worker (`worker/index.js`) emails the owner when a customer sends "I have paid" or a coupon. It can only email the one verified owner address, at most once per visitor every 10 minutes. Until the steps below are done, requests still arrive normally under **Admin → Requests**, and the admin page checks for new ones every minute (with a phone or desktop notification if you allow it).
+
+1. Wait until `privacy360.online` shows **Active** in Cloudflare.
+2. Domain → **Email → Email Routing** → enable it (Cloudflare adds the MX and SPF records).
+3. **Destination addresses** → add `vimal13789.work@gmail.com` and click the link in the verification email.
+4. In `wrangler.jsonc`, add the `send_email` binding shown in the comment at the end of the file (Claude can do this), commit and push. Cloudflare deploys it automatically.
+5. Test: send a request from the Plan page. The email comes from `alerts@privacy360.online`; check Spam the first time and mark it "Not spam".

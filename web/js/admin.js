@@ -9,6 +9,8 @@ let tab = 'overview';
 let data = null; // { grants, payments, admins, loadedAt }
 let prefill = '';
 let loadError = '';
+let poller = null;
+let seenPending = null; // ids of pending requests already shown
 
 export function renderAdmin(root, ui) {
   const { h } = ui;
@@ -25,7 +27,35 @@ export function renderAdmin(root, ui) {
   async function load() {
     const [grants, payments, admins, coupons, announcement] = await Promise.all([A.listGrants(), A.listPayments(), A.listAdmins(), A.listCoupons(), A.getAnnouncement()]);
     data = { grants, payments, admins, coupons, announcement, loadedAt: new Date().toISOString() };
+    alertNew(payments, false);
   }
+
+  // New requests while the admin page is open: badge in the tab title, a message and a notification
+  function alertNew(payments, announce) {
+    const ids = payments.filter((p) => p.status === 'pending').map((p) => p.id);
+    const fresh = seenPending ? ids.filter((id) => !seenPending.has(id)) : [];
+    seenPending = new Set(ids);
+    document.title = ids.length ? `(${ids.length}) Admin · Job Autopilot` : 'Admin · Job Autopilot';
+    if (!announce || !fresh.length) return;
+    const text = `${fresh.length} new plan request${fresh.length === 1 ? '' : 's'} to check`;
+    ui.toast(text);
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('Job Autopilot admin', { body: text, tag: 'admin-requests' }); } catch { /* not supported */ }
+  }
+
+  // Check for new requests every minute while this page is open and visible
+  clearInterval(poller);
+  poller = setInterval(async () => {
+    if (!root.isConnected) { clearInterval(poller); document.title = 'Job Autopilot'; return; }
+    const me = A.currentAdmin();
+    if (!data || !me?.verified || document.visibilityState !== 'visible') return;
+    try {
+      const payments = await A.listPayments();
+      const before = data.payments.filter((p) => p.status === 'pending').length;
+      data.payments = payments;
+      alertNew(payments, true);
+      if (payments.filter((p) => p.status === 'pending').length !== before && ['overview', 'requests'].includes(tab)) draw();
+    } catch { /* offline or signed out: try again next minute */ }
+  }, 60000);
 
   function view() {
     if (!CONFIG.licensingEnabled || !CONFIG.firebaseProjectId || !CONFIG.firebaseApiKey) {
@@ -85,7 +115,11 @@ export function renderAdmin(root, ui) {
         stat('Earned in total', rupees(stats.revenue)),
         stat('Ending in 5 days', stats.expiringSoon),
         stat('Customers', stats.customers)),
-      h('p', { class: 'muted small' }, `Updated ${when(data.loadedAt)}.`),
+      h('p', { class: 'muted small' }, `Updated ${when(data.loadedAt)}. New requests are checked every minute while this page is open.`),
+      'Notification' in window && Notification.permission !== 'granted' && h('button', { class: 'ghost sm', onclick: async () => {
+        const r = await Notification.requestPermission(); ui.toast(r === 'granted' ? 'You will get a notification for new requests while this page is open' : 'Notifications are blocked in this browser'); draw();
+      } }, 'Notify me about new requests'),
+      h('p', { class: 'muted small' }, 'Email alerts for new requests are sent by the site itself once Cloudflare Email Routing is set up (docs/DEPLOY.md).'),
     ];
   }
 

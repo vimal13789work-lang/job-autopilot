@@ -30,7 +30,9 @@ export async function submitPaymentRequest({ email, utr, payerUpi }) {
   if (!isUtr(utr)) throw new Error('The UPI transaction ID (UTR) has 12 digits. Find it in your UPI app under the payment.');
   if (payerUpi && !isUpiId(payerUpi)) throw new Error('That UPI ID does not look right (example: name@okaxis). You can leave it empty.');
   if (!/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) throw new Error('Payments are not set up yet');
-  return sendRequest(email, { utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr, days: CONFIG.planDays });
+  const out = await sendRequest(email, { utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr, days: CONFIG.planDays });
+  notifyOwner({ kind: 'payment', email: out.email, utr: String(utr).trim(), payerUpi: String(payerUpi || '').trim().toLowerCase(), amount: CONFIG.priceInr });
+  return out;
 }
 
 // Coupon: the rules accept the request only if the code exists, is on, not expired and not used up.
@@ -38,7 +40,19 @@ export async function submitCouponRequest({ email, coupon }) {
   if (!isEmail(email)) throw new Error('Enter the email address you want the plan on');
   if (!isCouponCode(coupon)) throw new Error('Enter the coupon code (letters, numbers and dashes)');
   if (!/^[a-z0-9-]{4,40}$/.test(CONFIG.firebaseProjectId)) throw new Error('Coupons are not set up yet');
-  return sendRequest(email, { coupon: normalizeCoupon(coupon), amount: 0, days: CONFIG.planDays }, 'This coupon is not valid, has expired or has been used up.');
+  const out = await sendRequest(email, { coupon: normalizeCoupon(coupon), amount: 0, days: CONFIG.planDays }, 'This coupon is not valid, has expired or has been used up.');
+  notifyOwner({ kind: 'coupon', email: out.email, coupon: normalizeCoupon(coupon) });
+  return out;
+}
+
+// Email the owner about a new request through the site's own Worker (/api/notify).
+// Best effort: the request is already saved in Firestore, so a failed alert changes nothing.
+export function notifyOwner(payload) {
+  if (!['https:'].includes(location.protocol)) return Promise.resolve(false);
+  return fetch('/api/notify', {
+    method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  }).then((r) => r.ok, () => false);
 }
 
 async function sendRequest(email, fields, deniedMessage) {
