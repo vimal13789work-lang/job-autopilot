@@ -1,0 +1,9 @@
+// Cloudflare Workers static assets: serves the web app (the web/ folder) as a static site.
+// No Worker script and no server: web/_headers sets the security headers.
+{
+  "name": "job-autopilot",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./web"
+  }
+}

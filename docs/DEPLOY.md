@@ -116,3 +116,13 @@ The command line still works if you prefer it (with the key from step 1.7); it a
 - Anyone who knows a customer's exact email could compute its hash and see whether it has an active plan (but not who the customer is from the hash alone).
 - Anyone can send an "I have paid" request, so always match the UTR and amount in your bank app before approving. Requests never activate anything by themselves.
 - Admin sessions are kept in memory only: closing the tab signs you out. Use a strong, unique password for admin accounts.
+
+### Cloudflare Workers (new dashboard)
+
+Cloudflare's dashboard now deploys static sites as **Workers with static assets** (Pages still works, but the create screen shows Workers first). The repo root has `wrangler.jsonc`, which serves the `web/` folder; `web/_headers` still applies.
+
+1. **Workers & Pages → Create application → Import a repository (From Git repository)**, connect GitHub and pick `job-autopilot`.
+2. Project name: `job-autopilot` (must match `name` in `wrangler.jsonc`). Leave the build command empty; keep the deploy command `npx wrangler deploy`.
+3. Deploy. The site opens at `https://job-autopilot.<your-subdomain>.workers.dev`.
+4. Worker → **Settings → Domains & Routes → Add → Custom domain** → `jobs.privacy360.online` (the domain must be on the same Cloudflare account).
+5. Then restrict the Firebase web key to `https://jobs.privacy360.online/*` (step 5 above).
