@@ -145,7 +145,7 @@ test('payment request, approval, manual plans, customers and admins', async () =
   // Customer: no admin link anywhere; sends "I have paid"
   await page.goto(`${base}#plan`);
   await page.waitForSelector('text=Already paid?');
-  assert.strictEqual(await page.locator('a[href="#admin"]').count(), 0, 'no admin link for users');
+  assert.strictEqual(await page.locator('a[href="#admin"]:visible').count(), 0, 'no visible admin link for users');
   await page.fill('input[aria-label="Plan email"]', 'Buyer@Example.com');
   await page.fill('input[aria-label="UPI transaction ID"]', '12345');
   await page.click('button:has-text("Send")');
@@ -168,6 +168,7 @@ test('payment request, approval, manual plans, customers and admins', async () =
   await page.click('button:has-text("Sign in")');
   await page.waitForSelector('#toast:has-text("Access denied")');
   assert.strictEqual(await page.locator('text=Waiting for approval').count(), 0);
+  assert.ok(await page.locator('#nav-admin').isHidden(), 'no Admin tab for a non-admin');
   await page.click('button:has-text("Sign out")').catch(() => {});
 
   // Unverified email must verify first
@@ -183,6 +184,7 @@ test('payment request, approval, manual plans, customers and admins', async () =
   await page.fill('input[aria-label="Admin password"]', 'owner-pass-123');
   await page.click('button:has-text("Sign in")');
   await page.waitForSelector('text=Active subscribers');
+  assert.ok(await page.locator('#nav-admin').isVisible(), 'Admin tab appears after the owner signs in');
   assert.match(await page.locator('.stats').innerText(), /Payment requests\s*\n?\s*Waiting for you/);
   await page.click('[role=tab]:has-text("Requests (1)")');
   const card = page.locator('.admin-req');

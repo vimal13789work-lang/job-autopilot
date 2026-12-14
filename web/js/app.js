@@ -59,7 +59,7 @@ const DEFAULT_STATE = () => ({
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
-  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null,
+  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null, adminDevice: '',
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -196,6 +196,9 @@ function render() {
   const r = route();
   const pageChanged = location.hash !== lastHash;
   lastHash = location.hash;
+  // Admin tab: only on a device where the owner or an admin has signed in to the admin page,
+  // or whose plan email is the owner's. Showing it is a shortcut, not access: Firestore rules decide.
+  $('#nav-admin').hidden = !(state.adminDevice || (state.licenseEmail && state.licenseEmail === CONFIG.ownerEmail));
   for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs') || (r.name === 'skills' && a.dataset.route === 'hub'));
   const due = dueReminders(jobs(), { followUpDays: state.settings.followUpDays }).length;
   $('#nav-badge').textContent = due || '';
@@ -1424,7 +1427,7 @@ function viewPlan() {
 // ---------- Admin (loaded on demand; access is enforced by the Firestore rules) ----------
 function viewAdmin() {
   const root = h('div', {}, h('h2', {}, 'Admin'), h('div', { class: 'card muted' }, 'Loading…'));
-  import('./admin.js').then((m) => { if (root.isConnected) m.renderAdmin(root, { h, toast, confirmAction }); })
+  import('./admin.js').then((m) => { if (root.isConnected) m.renderAdmin(root, { h, toast, confirmAction, markAdmin: (email) => { if (state.adminDevice !== email) { state.adminDevice = email; save(); $('#nav-admin').hidden = false; } }, forgetAdmin: () => { state.adminDevice = ''; save(); render(); } }); })
     .catch(() => root.replaceChildren(h('div', { class: 'card' }, 'Could not load the admin page. Check your connection.')));
   return root;
 }

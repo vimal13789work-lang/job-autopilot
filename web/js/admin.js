@@ -71,7 +71,8 @@ export function renderAdmin(root, ui) {
           h('button', { class: 'ghost', onclick: () => { A.signOut(); loadError = ''; draw(); } }, 'Sign out')))];
     }
     if (!data) {
-      load().then(draw, (e) => { loadError = e.message; ui.toast(e.message); draw(); });
+      // Mark this device as an admin's only after the admin data loaded (the rules allowed it)
+      load().then(() => { ui.markAdmin?.(me.email); draw(); }, (e) => { loadError = e.message; ui.toast(e.message); draw(); });
       return [h('h2', {}, 'Admin'), h('div', { class: 'card muted' }, 'Loading…')];
     }
     const pending = data.payments.filter((p) => p.status === 'pending');
@@ -80,7 +81,8 @@ export function renderAdmin(root, ui) {
       h('div', { class: 'bar' }, h('h2', {}, 'Admin'),
         h('div', { class: 'row' },
           h('button', { class: 'ghost sm', onclick: (e) => busy(e.target, async () => { await load(); draw(); ui.toast('Refreshed'); }) }, 'Refresh'),
-          h('button', { class: 'ghost sm', onclick: () => { A.signOut(); data = null; draw(); } }, 'Sign out'))),
+          h('button', { class: 'ghost sm', onclick: () => { A.signOut(); data = null; draw(); } }, 'Sign out'),
+          h('button', { class: 'ghost sm', title: 'Remove the Admin tab from this device (you can still open #admin)', onclick: () => { A.signOut(); data = null; ui.forgetAdmin?.(); draw(); } }, 'Not my device'))),
       h('p', { class: 'muted small' }, `Signed in as ${me.email}${A.isOwnerEmail(me.email) ? ' (owner)' : ''}`),
       h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), class: tab === k ? 'on' : '', onclick: () => { tab = k; draw(); } }, label))),
       { overview, requests, give, customers, history, coupons, announce, admins }[tab](pending),
