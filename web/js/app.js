@@ -20,6 +20,7 @@ import {
   certStatus, certsForLinkedIn, learningCsv, monthlyReport, qKey, practiceStats, searchQuestions, mockSet, weakSkills, starText,
   PREP_CHECKLIST, interviewCountdown, upcomingInterviews, nextAction, WEEKDAYS, FORMATS,
 } from './core/hub.js';
+import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
@@ -51,14 +52,14 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0,
+    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system',
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
-  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false,
+  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null,
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -186,7 +187,12 @@ function route() {
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 
 let lastHash = null;
+function applyTheme() {
+  const t = state.settings.theme;
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+}
 function render() {
+  applyTheme();
   const r = route();
   const pageChanged = location.hash !== lastHash;
   lastHash = location.hash;
@@ -237,6 +243,15 @@ function setupCard() {
   h('ol', { class: 'setup' }, steps.map((x) => h('li', { class: x.done ? 'done' : '' }, x.done ? `✓ ${x.text}` : h('a', { href: x.href }, x.text)))));
 }
 
+// Data lives only on this device, so remind the user to keep a backup every two weeks
+function backupReminder() {
+  if (!jobs().length) return null;
+  const days = state.lastBackupAt ? Math.floor((Date.now() - Date.parse(state.lastBackupAt)) / 86400000) : null;
+  if (days !== null && days < 14) return null;
+  return h('div', { class: 'card banner' }, h('span', {}, days === null ? 'You have not made a backup yet. Your data is only on this device.' : `Your last backup was ${days} days ago.`), ' ',
+    h('a', { href: '#data' }, 'Back up now'));
+}
+
 function homeLearning() {
   const L = state.learning;
   const today = L.log[dayKey()] || 0;
@@ -283,6 +298,7 @@ function viewHome() {
         r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].reminderDone = true; save(); render(); } }, 'Done'))))
         : h('div', { class: 'muted' }, 'Nothing due. Follow-up reminders appear automatically after an application gets no reply.')),
     setupCard(),
+    backupReminder(),
     homeLearning(),
     h('div', { class: 'card' }, h('h3', {}, 'Last 8 weeks'), weeklyChart(rows),
       h('div', { class: 'legend' }, h('span', { class: 'sw found' }), 'Found', h('span', { class: 'sw applied' }), 'Applied', h('span', { class: 'sw interviews' }), 'Interviews')),
@@ -396,12 +412,33 @@ function viewJobs(filter) {
       : 'Approve the jobs you want; they move to "Ready to apply".'),
     filter === 'new' && list.length > 1 && !jobsUi.q && h('button', { class: 'ghost', onclick: () => { for (const j of list) { j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'user'; } save(); render(); } }, 'Approve all'),
     filter === 'shortlisted' && h('div', { class: 'muted small' }, `Applied today: ${appliedOn(all)}/${s.dailyGoal}. Open each listing, apply on the site, then press "Mark applied".`),
+    filter === 'applied' && inTab.some((j) => noReply(j, 30)) && h('button', { class: 'ghost', onclick: () => {
+      const old = inTab.filter((j) => noReply(j, 30));
+      if (!confirmAction(`Move ${old.length} application(s) with no reply for 30+ days to Closed?`)) return;
+      for (const j of old) { j.status = 'rejected'; j.closedReason = 'No reply'; }
+      save(); render(); toast(`${old.length} moved to Closed`);
+    } }, 'Close applications with no reply for 30+ days'),
+    filter === 'offer' && offersCard(inTab),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
       h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t)))),
     listBox,
     manualAddCard(),
     all.length > 0 && h('button', { class: 'ghost', onclick: () => download(`job-tracker-${dayKey()}.csv`, jobsCsv(sortJobs(all, 'newest'), STATUS), 'text/csv') }, 'Download tracker (CSV)'),
   ];
+}
+
+function offersCard(list) {
+  const cmp = compareOffers(list, Number(state.answers.currentCtc) || 0);
+  if (!cmp.length) return h('p', { class: 'muted small' }, 'Open an offer and fill in its pay details to compare offers here.');
+  return h('div', { class: 'card' }, h('h3', {}, 'Compare offers'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'compare' },
+      h('tr', {}, h('th', {}, ''), cmp.map((o) => h('th', {}, h('a', { href: `#job/${encodeURIComponent(o.job.id)}` }, o.job.company || o.job.title), o.best ? ' ★' : ''))),
+      [['Yearly CTC', (o) => `${inr(o.total)} (${lakh(o.total)})`], ['First year with bonus', (o) => inr(o.firstYear)],
+        ['Hike on current CTC', (o) => (o.hike === null ? 'Add current CTC on the CV page' : `${o.hike}%`)],
+        ['Office days a week', (o) => o.job.offer.officeDays ?? '-'], ['Joining date', (o) => (o.job.offer.joinBy ? fmtDay(o.job.offer.joinBy) : '-')],
+        ['Reply by', (o) => (o.job.offer.deadline ? fmtDay(o.job.offer.deadline) : '-')], ['Location', (o) => o.job.location || '-']]
+        .map(([label, f]) => h('tr', {}, h('th', {}, label), cmp.map((o) => h('td', {}, String(f(o)))))))),
+    h('p', { class: 'muted small' }, 'Money is not everything: also weigh the role, team, learning, commute and growth.'));
 }
 
 const delayText = (sec) => (sec % 3600 === 0 ? `${sec / 3600} h` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} sec`);
@@ -432,6 +469,7 @@ function jobCard(j) {
       h('div', { class: 'meta' }, [j.company, j.location, j.salary, j.postedAt && `Posted ${j.postedAt}`].filter(Boolean).join(' · ')),
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
+      noReply(j) > 0 && h('span', { class: 'chip warn' }, `No reply in ${noReply(j)} days`),
       !['new', 'shortlisted'].includes(j.status) && h('div', { class: 'meta' }, STATUS[j.status] || j.status)),
     h('div', { class: 'btns' }, actions));
 }
@@ -496,6 +534,8 @@ function viewJob(id) {
     h('div', { class: 'card' }, h('h3', {}, 'Tailor your CV for this job'),
       h('div', { class: 'meter' }, h('div', { class: 'meter-fill', style: null, 'data-pct': t.coverage }), h('span', {}, `${t.coverage}% of the skills this job asks for are in your CV`)),
       h('ul', { class: 'list tips' }, t.suggestions.map((sg) => h('li', { class: `tip ${sg.type}` }, sg.text)))),
+    j.status === 'offer' && offerEditor(j),
+    messagesCard(j),
     h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, 'Cover letter'), tone),
       letter, h('div', { class: 'row' }, h('button', { class: 'ghost', onclick: async () => { try { await navigator.clipboard.writeText(letter.value); toast('Copied'); } catch { letter.select(); toast('Press Ctrl+C to copy'); } } }, 'Copy'),
         h('button', { class: 'ghost', onclick: () => { letter.value = coverLetter(j, state.profile, state.answers, { tone: tone.value }); j.coverLetter = letter.value; save(); } }, 'Regenerate'))),
@@ -505,6 +545,60 @@ function viewJob(id) {
     h('details', { class: 'card' }, h('summary', {}, 'Job description'), desc),
     h('button', { class: 'danger', onclick: () => { if (confirmAction('Delete this job from your tracker?')) { delete state.jobs[id]; save(); go('#jobs'); } } }, 'Delete job'),
   ];
+}
+
+function messagesCard(j) {
+  const kindFor = { applied: 'followUp', interview: 'thankYou', offer: 'thankYou', shortlisted: 'referral', new: 'referral' }[j.status] || 'followUp';
+  const kind = h('select', { 'aria-label': 'Message type' }, Object.entries(MESSAGE_KINDS).map(([k, t]) => h('option', { value: k, selected: k === kindFor }, t)));
+  const contact = h('input', { type: 'text', maxlength: '60', placeholder: 'Their name (optional)', 'aria-label': 'Contact name', value: j.contactName || '' });
+  const email = h('input', { type: 'email', maxlength: '120', placeholder: 'Their email (optional)', 'aria-label': 'Contact email', value: j.contactEmail || '' });
+  const subject = h('input', { type: 'text', 'aria-label': 'Message subject' });
+  const body = h('textarea', { rows: '8', 'aria-label': 'Message text' });
+  const mail = h('a', { class: 'btn ghost', href: '#' }, 'Open in email');
+  const draw = () => {
+    const m = draftMessage(kind.value, j, { ...state.profile, phone: state.answers.phone || state.profile?.phone, totalYears: state.answers.totalYears ?? state.profile?.totalYears }, { contact: contact.value });
+    subject.value = m.subject; body.value = m.body; sync();
+  };
+  const sync = () => { mail.href = mailtoLink(email.value, { subject: subject.value, body: body.value }); };
+  kind.addEventListener('change', draw);
+  contact.addEventListener('change', () => { j.contactName = contact.value.trim().slice(0, 60); save(); draw(); });
+  email.addEventListener('change', () => { j.contactEmail = email.value.trim().slice(0, 120); save(); sync(); });
+  subject.addEventListener('input', sync); body.addEventListener('input', sync);
+  draw();
+  return h('details', { class: 'card' }, h('summary', {}, 'Messages: follow-up, thank-you, referral'),
+    kind, h('div', { class: 'grid2' }, contact, email), subject, body,
+    h('div', { class: 'row wrap' }, h('button', { class: 'ghost', onclick: () => copyText(`${subject.value}\n\n${body.value}`, 'Message copied') }, 'Copy'), mail));
+}
+
+function offerEditor(j) {
+  const o = { ...(j.offer || {}) };
+  const fields = OFFER_FIELDS.map(([k, label, type]) => h('label', { class: 'f' }, h('span', {}, label),
+    h('input', { type, value: o[k] ?? '', min: type === 'number' ? '0' : null, 'aria-label': label, onchange: (e) => { o[k] = e.target.value; } })));
+  return h('div', { class: 'card' }, h('h3', {}, 'Offer details'),
+    h('div', { class: 'grid2' }, fields),
+    h('button', { onclick: () => {
+      j.offer = sanitizeOffer(o); save(); render();
+      toast(offerTotal(j.offer) ? `Saved: ${inr(offerTotal(j.offer))} a year. Compare it under Jobs → Offers.` : 'Saved');
+    } }, 'Save offer'),
+    j.offer && offerTotal(j.offer) > 0 && h('p', { class: 'small muted' }, `Yearly CTC ${inr(offerTotal(j.offer))} (${lakh(offerTotal(j.offer))}); first year with joining bonus ${inr(firstYear(j.offer))}.`));
+}
+
+function answerBank() {
+  const a = state.answers;
+  return h('div', { class: 'card' }, h('h3', {}, 'Answers for application forms'),
+    h('p', { class: 'muted small' }, 'Forms ask the same questions again and again. Keep your answers here and copy them in one tap. They stay on this device.'),
+    ANSWER_FIELDS.map(([k, label, type]) => {
+      const el = type === 'textarea' ? h('textarea', { rows: '2', maxlength: '1000', 'aria-label': label }) : h('input', { type, 'aria-label': label, maxlength: '300', min: type === 'number' ? '0' : null });
+      el.value = a[k] ?? '';
+      el.addEventListener('change', () => {
+        const v = el.value.trim();
+        if (type === 'url' && v && !safeUrl(v)) { toast('The link must start with https://'); return; }
+        if (type === 'number') { const n = Number(v); a[k] = v === '' || !Number.isFinite(n) || n < 0 ? null : Math.round(n); } else a[k] = v;
+        save();
+      });
+      return h('label', { class: 'f' }, h('span', {}, label), h('div', { class: 'row' }, el, h('button', { class: 'ghost sm', 'aria-label': `Copy ${label}`, onclick: () => (el.value.trim() ? copyText(el.value.trim()) : toast('Nothing to copy yet')) }, 'Copy')));
+    }),
+    h('button', { class: 'ghost', onclick: () => { const t = answerBankText(a); return t ? copyText(t, 'All answers copied') : toast('Fill in some answers first'); } }, 'Copy all answers'));
 }
 
 function confirmAction(text) { return window.confirm(text); }
@@ -1095,6 +1189,7 @@ function viewCv() {
         const url = URL.createObjectURL(new Blob([cv.bytes], { type: cv.type || 'application/octet-stream' }));
         const a = h('a', { href: url, download: cv.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
       } }, 'Download stored CV'))),
+    p && answerBank(),
   ];
 }
 
@@ -1188,6 +1283,9 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Each source needs your own free API key. Keys are stored only on this device (encrypted if you set a password).'),
       srcBox('jsearch'), txt(k, 'rapidApiKey', 'RapidAPI key (JSearch)', { type: 'password', autocomplete: 'off' }),
       srcBox('adzuna'), h('div', { class: 'grid2' }, txt(k, 'adzunaId', 'Adzuna App ID', { autocomplete: 'off' }), txt(k, 'adzunaKey', 'Adzuna App Key', { type: 'password', autocomplete: 'off' }))),
+    h('div', { class: 'card' }, h('h3', {}, 'Appearance'),
+      h('label', { class: 'f' }, h('span', {}, 'Theme'), h('select', { 'aria-label': 'Theme', onchange: (e) => { s.theme = e.target.value; state.settings.theme = e.target.value; save(); applyTheme(); } },
+        [['system', 'Same as my phone or computer'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: (s.theme || 'system') === v }, t))))),
     h('div', { class: 'card' }, h('h3', {}, 'Details for cover letters'),
       h('div', { class: 'grid2' }, txt(a, 'phone', 'Mobile number', { type: 'tel' }), num(a, 'totalYears', 'Total experience (years)', null, { min: 0, max: 60, step: 'any' }),
         num(a, 'noticePeriodDays', 'Notice period (days)', null, { min: 0, max: 365 }))),
@@ -1362,6 +1460,7 @@ function viewData() {
         const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
         const a = h('a', { href: url, download: `job-autopilot-backup-${new Date().toISOString().slice(0, 10)}.json` });
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        state.lastBackupAt = new Date().toISOString(); save();
         toast('Backup downloaded');
       } }, 'Download backup')),
     h('div', { class: 'card' }, h('h3', {}, 'Restore'),

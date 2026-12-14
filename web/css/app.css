@@ -8,6 +8,9 @@
     --accent: #4c8dff; --accent-ink: #0b0d10; --ok: #4ac26b; --warn: #f0a04b; --bad: #ff6b6b; --chip: #222831;
     --c-found: #3a5a8c; --c-applied: #4c8dff; --c-interviews: #4ac26b; }
 }
+/* Theme chosen in Settings overrides the system setting */
+html[data-theme="light"] { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --text: #1b1f24; --muted: #5f6b7a; --line: #e3e7ec;   --accent: #1f6feb; --accent-ink: #fff; --ok: #1a7f37; --warn: #b35900; --bad: #c62828; --chip: #eef2f7;   --c-found: #9db8e8; --c-applied: #1f6feb; --c-interviews: #1a7f37; }
+html[data-theme="dark"] { color-scheme: dark; --bg: #0f1216; --panel: #171b21; --text: #e6e9ee; --muted: #9aa5b1; --line: #2a313a;     --accent: #4c8dff; --accent-ink: #0b0d10; --ok: #4ac26b; --warn: #f0a04b; --bad: #ff6b6b; --chip: #222831;     --c-found: #3a5a8c; --c-applied: #4c8dff; --c-interviews: #4ac26b; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
