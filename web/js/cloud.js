@@ -12,7 +12,8 @@ const doc = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.fire
 const KEY = 'ja-google-signin';
 
 export const googleReady = () => !!(CONFIG.googleClientId && CONFIG.firebaseApiKey && CONFIG.firebaseProjectId);
-const redirectUri = () => `${location.origin}${location.pathname}`;
+// Always the site root, so the address registered in Google Cloud ("https://<site>/") matches every page.
+const redirectUri = () => `${location.origin}/`;
 
 async function call(url, { method = 'POST', body, form, idToken } = {}) {
   let res;
