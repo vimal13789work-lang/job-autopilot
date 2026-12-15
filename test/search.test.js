@@ -54,8 +54,8 @@ test('header search, profile strength and icon navigation in the browser', async
     assert.match(await page.locator('.strength').innerText(), /Profile strength\s+\d+%[\s\S]*List at least 8 skills/);
 
     // Icons load from the sprite and every nav link keeps its text label
-    assert.strictEqual(await page.locator('nav.bottom a:visible svg use').count(), 5);
-    assert.deepStrictEqual((await page.locator('nav.bottom a:visible').allInnerTexts()).map((t) => t.trim()), ['Home', 'Jobs', 'Skill Hub', 'CV', 'Settings']);
+    assert.strictEqual(await page.locator('nav.bottom a:visible svg use').count(), 6);
+    assert.deepStrictEqual((await page.locator('nav.bottom a:visible').allInnerTexts()).map((t) => t.trim()), ['Home', 'Jobs', 'Interview', 'Skill Hub', 'CV', 'Settings']);
     const sprite = await page.request.get(`${base}icons/sprite.svg`);
     assert.strictEqual(sprite.status(), 200);
     assert.match(await sprite.text(), /<symbol id="i-jobs"/);

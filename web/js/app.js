@@ -31,9 +31,11 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
-import { hiddenReason, atsKeywords, icsEvent, researchLinks, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES } from './core/extras.js';
+import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
+import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
+import { AI_PROVIDERS, aiReady, askAI } from './core/ai.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
 // ---------- tiny DOM helper ----------
@@ -68,9 +70,10 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30,
+    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
   },
-  keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
+  keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '' },
+  prep: { history: [] },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
@@ -217,6 +220,10 @@ function route() {
   return { name, arg: decodeURIComponent(rest.join('/')) };
 }
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
+// Context for views that live in their own files (state is read live, it is replaced on unlock)
+const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
+let viewPrepFn = null;
+const viewPrep = (arg) => (viewPrepFn ||= makePrepView(viewCtx))(arg);
 
 let lastHash = null;
 function applyTheme() {
@@ -239,7 +246,7 @@ function render() {
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
   renderAccount();
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
 }
@@ -295,7 +302,7 @@ function dailyPracticeCard() {
         x.hint && h('details', { class: 'small' }, h('summary', {}, 'Hint'), x.hint)),
       h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: Boolean(L.practised[key]), onchange: (e) => { if (e.target.checked) L.practised[key] = dayKey(); else delete L.practised[key]; save(); render(); } }), ' Done')); })),
     done === list.length && h('div', { class: 'note ok' }, 'All done for today. New questions tomorrow.'),
-    h('a', { href: '#hub', onclick: () => { loadHubPrefs(); hub.tab = 'interview'; keepHubPrefs(); } }, 'More practice and mock interview →'));
+    h('a', { href: '#prep' }, 'Mock interview with feedback →'));
 }
 
 function topMatchesCard() {
@@ -892,13 +899,11 @@ function viewJob(id) {
         } }, 'Hide this company'))),
     referralCard(j),
     ['shortlisted', 'applied', 'interview'].includes(j.status) && h('div', { class: 'card prep-card' }, h('div', { class: 'bar' }, h('h3', {}, 'Prepare for this interview'),
-      h('button', { onclick: () => { hub.tab = 'interview'; hub.iq = (j.matched || [])[0] || ''; go('#hub'); } }, 'Open interview prep')),
-      h('p', { class: 'muted small' }, `Practise questions for ${[...(j.matched || []), ...(j.missing || [])].slice(0, 5).join(', ') || 'this role'} in the Skill Hub, with a timed mock interview.`)),
+      h('a', { class: 'btn', href: `#prep/${encodeURIComponent(j.id)}` }, 'Open interview prep')),
+      h('p', { class: 'muted small' }, `Practise questions for ${[...(j.matched || []), ...(j.missing || [])].slice(0, 5).join(', ') || 'this role'} with questions from your CV, a mock interview and feedback on every answer.`)),
     sim.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Similar jobs in your list'),
       h('ul', { class: 'list' }, sim.map((x) => h('li', {}, companyLogo(x.company, 'sm'), h('a', { href: `#job/${encodeURIComponent(x.id)}` }, x.title), h('span', { class: 'muted small' }, `${x.company || ''} · ${x.score}%`))))),
-    j.company && h('details', { class: 'card' }, h('summary', {}, `Research ${j.company}`),
-      h('ul', { class: 'list' }, researchLinks(j.company).map((r) => h('li', {}, link(r.url, r.label)))),
-      h('p', { class: 'muted small' }, 'Check reviews, salaries and recent news before the interview. Use the people search to ask for a referral.')),
+    j.company && companyMini(viewCtx, j),
     ats.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'ATS keyword check'),
       h('p', { class: 'muted small' }, 'Words this job description repeats that your CV does not contain. Many companies filter CVs by keywords: add the ones that are true for you, in your own words.'),
       h('div', { class: 'chips' }, ats.map((a) => h('span', { class: 'chip ats', title: `Appears ${a.count} times in the description` }, `${a.word} ×${a.count}`)))),
@@ -1478,23 +1483,8 @@ function hubInterview(gap, skills) {
   const mockSkills = pool.length ? pool : Object.keys(groups);
   const m = hub.mock;
   const mockCard = h('div', { class: 'card mock' }, h('h3', {}, 'Mock interview'),
-    !m ? [
-      h('p', { class: 'muted small' }, 'Five random questions from your skills and the skills your jobs ask for. Answer each one out loud in about two minutes.'),
-      h('button', { onclick: () => { hub.mock = { list: mockSet(groups, mockSkills, 5, L.practised), i: 0, shown: false, at: Date.now() }; render(); } }, 'Start mock interview'),
-    ] : m.i >= m.list.length ? [
-      h('p', {}, `Done! You answered ${m.list.length} questions.`),
-      h('button', { class: 'ghost', onclick: () => { hub.mock = null; render(); } }, 'Close'),
-    ] : [
-      h('div', { class: 'small muted' }, `Question ${m.i + 1} of ${m.list.length} · ${m.list[m.i].skill}`),
-      h('p', { class: 'mock-q' }, m.list[m.i].q),
-      h('div', { class: 'timer', id: 'mock-timer' }, '02:00'),
-      m.shown && h('p', { class: 'muted small' }, `Cover: ${m.list[m.i].hint}`),
-      h('div', { class: 'row wrap' },
-        !m.shown && h('button', { class: 'ghost sm', onclick: () => { m.shown = true; render(); } }, 'Show hint'),
-        h('button', { class: 'sm', onclick: () => { L.practised[qKey(m.list[m.i].skill, m.list[m.i].q)] = dayKey(); save(); m.i++; m.shown = false; m.at = Date.now(); render(); } }, 'Answered, next'),
-        h('button', { class: 'ghost sm', onclick: () => { m.i++; m.shown = false; m.at = Date.now(); render(); } }, 'Skip'),
-        h('button', { class: 'ghost sm', onclick: () => { hub.mock = null; render(); } }, 'End')),
-    ]);
+    h('p', { class: 'muted small' }, 'Mock interviews now live on the Interview page: questions from your CV and your target company, and feedback on every answer (what went well, what to fix and how, and the expected answer).'),
+    h('a', { class: 'btn', href: '#prep' }, 'Open Interview prep'));
 
   // Upcoming interviews with a preparation checklist
   const ivCompany = h('input', { type: 'text', maxlength: '80', placeholder: 'Company', 'aria-label': 'Interview company' });
@@ -1574,8 +1564,9 @@ setInterval(() => {
     if (L.timerGoal && sec >= L.timerGoal * 60 && !hub.focusToasted) { hub.focusToasted = true; toast('Focus session done! Take a 5-minute break, then press "Stop and log".'); }
   }
   const mt = document.getElementById('mock-timer');
-  if (mt && hub.mock) {
-    const left = 120 - Math.floor((Date.now() - hub.mock.at) / 1000);
+  const mockAt = prepTimerStart();
+  if (mt && mockAt) {
+    const left = 120 - Math.floor((Date.now() - mockAt) / 1000);
     mt.textContent = left >= 0 ? fmtClock(left) : `+${fmtClock(-left)}`;
     mt.classList.toggle('over', left < 0);
   }
@@ -1790,6 +1781,7 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Each source needs your own free API key. Keys are stored only on this device (encrypted if you set a password).'),
       srcBox('jsearch'), txt(k, 'rapidApiKey', 'RapidAPI key (JSearch)', { type: 'password', autocomplete: 'off' }),
       srcBox('adzuna'), h('div', { class: 'grid2' }, txt(k, 'adzunaId', 'Adzuna App ID', { autocomplete: 'off' }), txt(k, 'adzunaKey', 'Adzuna App Key', { type: 'password', autocomplete: 'off' }))),
+    aiCard(s, k, txt),
     h('div', { class: 'card' }, h('h3', {}, 'Appearance'),
       h('label', { class: 'f' }, h('span', {}, 'Theme'), h('select', { 'aria-label': 'Theme', onchange: (e) => { s.theme = e.target.value; state.settings.theme = e.target.value; save(); applyTheme(); } },
         [['system', 'Same as my phone or computer'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: (s.theme || 'system') === v }, t)))),
@@ -1810,7 +1802,34 @@ function viewSettings() {
   ];
 }
 
+// Optional free AI (Gemini or Groq) for interview questions, answer feedback and company briefings
+function aiCard(s, k, txt) {
+  const models = h('select', { 'aria-label': 'AI model', onchange: (e) => { s.aiModel = e.target.value; } });
+  const fill = () => models.replaceChildren(...AI_PROVIDERS[s.aiProvider || 'gemini'].models.map((m, i) => h('option', { value: m, selected: s.aiModel ? s.aiModel === m : i === 0 }, i === 0 ? `${m} (recommended)` : m)));
+  fill();
+  const keyLink = h('span', { class: 'small' });
+  const drawLink = () => keyLink.replaceChildren('Get a free key: ', link(AI_PROVIDERS[s.aiProvider || 'gemini'].keyUrl, AI_PROVIDERS[s.aiProvider || 'gemini'].label));
+  drawLink();
+  return h('div', { class: 'card' }, h('h3', {}, 'AI help (optional, free)'),
+    h('p', { class: 'muted small' }, 'Adds questions written for your CV, a detailed review and a model answer for every mock interview answer, and company briefings. Uses your own free key; requests go straight from this device to the AI service. Without a key everything still works with built-in questions and a quick answer check.'),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'f' }, h('span', {}, 'AI service'), h('select', { 'aria-label': 'AI service', onchange: (e) => { s.aiProvider = e.target.value; s.aiModel = ''; fill(); drawLink(); } },
+        Object.entries(AI_PROVIDERS).map(([id, p]) => h('option', { value: id, selected: (s.aiProvider || 'gemini') === id }, p.label)))),
+      h('label', { class: 'f' }, h('span', {}, 'Model'), models)),
+    txt(k, 'aiKey', 'AI key', { type: 'password', autocomplete: 'off', 'aria-label': 'AI key' }), keyLink,
+    h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: !!s.aiUseCv, onchange: (e) => { s.aiUseCv = e.target.checked; } }),
+      ' Let the AI read my CV to write interview questions (your phone number, email and links are removed first)'),
+    h('div', { class: 'row' }, h('button', { class: 'ghost sm', onclick: async (e) => {
+      const conf = { provider: s.aiProvider || 'gemini', key: (k.aiKey || '').trim(), model: s.aiModel };
+      if (!aiReady(conf)) return toast('Paste a valid AI key first');
+      e.target.disabled = true; e.target.textContent = 'Testing…';
+      try { const r = await askAI(conf, 'Reply only with JSON.', 'Reply with {"ok":true}'); toast(r?.ok ? 'AI is working. Press Save settings.' : 'The AI answered, but oddly. Try another model.'); } catch (err) { toast(err.message); } finally { e.target.disabled = false; e.target.textContent = 'Test AI key'; }
+    } }, 'Test AI key')));
+}
+
 function validateSettings(s, k, a) {
+  if (k.aiKey && !/^[\w.-]{20,200}$/.test(k.aiKey.trim())) return 'The AI key looks wrong. Copy it again from the provider.';
+  if (s.aiProvider && !AI_PROVIDERS[s.aiProvider]) return 'Choose an AI service';
   if (!s.locations.length) return 'Add at least one location';
   if (![0, 30, 60, 180, 360].includes(s.autoCheckMin)) return 'Choose how often to check for new jobs';
   if (s.locations.length > 20 || s.keywords.length > 15) return 'Too many locations or keywords';

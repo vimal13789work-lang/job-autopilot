@@ -52,7 +52,7 @@ Please open a private security advisory on the GitHub repository instead of a pu
 | CV, profile, notes, API keys | Server breach or operator access | There is no server. GitHub Pages only serves static files; all data is in the user's browser (IndexedDB). The CV is read in the browser and never uploaded. |
 | Data on a shared or lost device | Someone opens the browser | Optional password lock: AES-256-GCM, key from PBKDF2-SHA-256 with 600,000 iterations and a random salt. A verifier detects wrong passwords; the password itself is never stored. |
 | Backup files | File is copied or leaked | Backups can be encrypted with their own password (same scheme). Restore rejects files that are not Job Autopilot backups. |
-| The app page | XSS from job data fetched from APIs | Data is inserted only via `textContent`. A strict Content-Security-Policy (meta tag) allows scripts and styles only from the app itself, `connect-src` only to the two job APIs, and no `object`, `base-uri` or form targets. Tests confirm a malicious job title is rendered as text. |
+| The app page | XSS from job data fetched from APIs | Data is inserted only via `textContent`. A strict Content-Security-Policy (meta tag) allows scripts and styles only from the app itself, `connect-src` only to the job APIs, Firebase, and the two optional AI services (Gemini, Groq), and no `object`, `base-uri` or form targets. Tests confirm a malicious job title is rendered as text. |
 | Links in job data | `javascript:` or other unsafe URLs | Only `http:` and `https:` links are kept; others are dropped. External links open with `noopener noreferrer`. |
 | PDF parsing | Malicious PDF | pdf.js 4.10 (includes the fix for CVE-2024-4367) with `isEvalSupported: false`, run in a worker; only the first 15 pages are read; 5 MB limit; type checked by magic bytes. |
 | Third-party code | Compromised CDN | No CDN: pdf.js and mammoth are vendored into `web/vendor/` and served from the same origin. |
@@ -80,3 +80,9 @@ Limits to be aware of: clearing browser data deletes everything (use backups), a
 | Users' data | Locked behind a paywall | An expired plan only blocks new searches. Saved jobs, notes, reminders and backups always stay available. |
 
 Limits: the licence check runs in the browser, so it can be bypassed by someone editing their own copy of the code, and the trial is counted per device.
+
+## Optional AI help
+
+- The AI key is the user's own and is stored with the other keys on the device (encrypted when a password is set). It is sent only in a request header to the chosen provider, never in a URL, and requests use `credentials: 'omit'` and `no-referrer`.
+- The CV is sent to the AI only when the user ticks "Let the AI read my CV"; email addresses, phone numbers, PIN codes and links are removed first (`redact()` in `web/js/core/prep.js`, covered by tests).
+- Everything the model returns is cleaned, length-limited and rendered as text only (`cleanGrade`, `cleanQuestions`, `cleanCompany`), so a model reply cannot inject markup.

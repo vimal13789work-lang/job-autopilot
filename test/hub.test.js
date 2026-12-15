@@ -277,13 +277,7 @@ test('Skill Hub extras work in the browser and are remembered', async () => {
     assert.doesNotMatch(await page.locator('#view').innerText(), /Asked in every interview/);
     await page.fill('input[aria-label="Search questions"]', '');
     await page.locator('input[aria-label="Search questions"]').dispatchEvent('change');
-    await page.click('button:has-text("Start mock interview")');
-    await page.waitForSelector('#mock-timer');
-    assert.match(await page.locator('.mock').innerText(), /Question 1 of 5/);
-    await page.click('button:has-text("Show hint")');
-    await page.click('button:has-text("Answered, next")');
-    assert.match(await page.locator('.mock').innerText(), /Question 2 of 5/);
-    await page.click('.mock button:has-text("End")');
+    assert.match(await page.locator('.mock').innerText(), /Interview page/);
     await page.click('summary:has-text("STAR story builder")');
     await page.fill('textarea[aria-label="Situation"]', 'Release failed');
     await page.locator('textarea[aria-label="Situation"]').dispatchEvent('change');
@@ -305,7 +299,7 @@ test('Skill Hub extras work in the browser and are remembered', async () => {
     assert.strictEqual(Object.values(L.notes)[0], 'Volumes and networks');
     assert.ok(L.pinnedPath && Object.keys(L.known).length === 1);
     assert.strictEqual(L.interviews[0].company, 'Acme');
-    assert.ok(Object.keys(L.practised).length >= 2);
+    assert.ok(Object.keys(L.practised).length >= 1); // mock interview practice is now counted on the Interview page
     assert.strictEqual(L.certs[0].credentialId, 'LF-123');
     assert.deepStrictEqual(errors, []);
     await ctx.close();

@@ -105,10 +105,14 @@ test('the new job tools in the browser', async () => {
 
     await page.goto(`${base}#job/a`);
     assert.match(await page.locator('.card', { hasText: 'ATS keyword check' }).innerText(), /terraform ×3[\s\S]*azure functions ×2/);
-    await page.click('summary:has-text("Research Acme")');
-    const hrefs = await page.locator('details:has-text("Research Acme") a').evaluateAll((as) => as.map((a) => [a.href, a.rel]));
-    assert.strictEqual(hrefs.length, 5);
+    assert.match(await page.locator('.card', { hasText: 'About Acme' }).innerText(), /Prepare and mock interview/);
+    await page.click('a:has-text("Prepare and mock interview")');
+    await page.waitForSelector('.company-card');
+    await page.click('summary:has-text("Reviews, salaries and interview experiences")');
+    const hrefs = await page.locator('.company-card details.links a').evaluateAll((as) => as.map((a) => [a.href, a.rel]));
+    assert.strictEqual(hrefs.length, 10);
     assert.ok(hrefs.every(([h, rel]) => h.startsWith('https://') && /noopener/.test(rel)));
+    await page.goto(`${base}#job/a`);
 
     await page.fill('input[aria-label="Interview date and time"]', '2099-01-05T11:00');
     await page.locator('input[aria-label="Interview date and time"]').dispatchEvent('change');
