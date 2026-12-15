@@ -600,3 +600,26 @@ html[data-size="xl"] .meta, html[data-size="xl"] .small { font-size: 16px; }
 .prep-card { border-left: 4px solid var(--hot); }
 .btn.sm { padding: 3px 12px; font-size: 13px; }
 .quick-pick { border-left: 4px solid var(--ok); }
+
+/* ---------- Automatic extras: in-hand salary, saved searches, daily questions, printable CV ---------- */
+.inhand { margin-top: .75rem; padding: .75rem 1rem; border-radius: 10px; background: color-mix(in srgb, currentColor 6%, transparent); }
+.saved-searches { gap: .4rem; align-items: center; margin: .25rem 0 .5rem; }
+.chip.saved { display: inline-flex; align-items: center; gap: .2rem; }
+.linkish { background: none; border: 0; padding: 0 .15rem; color: inherit; font: inherit; cursor: pointer; min-height: 0; }
+.linkish.x { opacity: .6; }
+.count.new { color: var(--ok); font-weight: 600; }
+.daily-q .qlist li { display: flex; gap: .75rem; align-items: flex-start; }
+.daily-q .qlist li.practised .grow { opacity: .6; }
+#print-cv { display: none; }
+@media print {
+  html.printing-cv body > *:not(#print-cv) { display: none !important; }
+  html.printing-cv body { background: #fff !important; color: #111 !important; }
+  html.printing-cv #print-cv { display: block; font: 11pt/1.45 Georgia, 'Times New Roman', serif; color: #111; }
+  #print-cv h1 { font-size: 22pt; margin: 0; }
+  #print-cv .pc-head { font-size: 12pt; margin-top: 2pt; }
+  #print-cv .pc-contact { font-size: 9.5pt; color: #444; margin: 4pt 0 10pt; padding-bottom: 6pt; border-bottom: 1.5pt solid #111; }
+  #print-cv h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: .08em; margin: 10pt 0 3pt; border-bottom: .5pt solid #999; }
+  #print-cv p, #print-cv ul { margin: 2pt 0; }
+  #print-cv .pc-foot { margin-top: 10pt; font-size: 9.5pt; color: #444; }
+  @page { size: A4; margin: 16mm; }
+}

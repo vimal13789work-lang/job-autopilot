@@ -74,6 +74,11 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 | **LinkedIn Easy Apply** | Fills multi-step forms from your saved answers, uploads your CV when asked and unticks "follow company". |
 | **Never guesses** | Unknown or sensitive questions pause the application and appear under **Needs input**. Your answer is remembered for next time. |
 | **Full history** | See every application with company, location, date and time, match score, and whether it was auto-approved. Jobs that could not be applied to are listed separately with the reason. |
+| **In-hand salary** | Every offer shows its estimated monthly take-home automatically (new tax regime), side by side in **Compare offers**. |
+| **Saved searches** | Save any job search in one tap; new matching jobs are counted automatically after every search and shown on Home. |
+| **Auto-archive** | Closed, dismissed and low-match jobs move to the **Archive** by themselves after a period you choose; restore any time. |
+| **Clean CV PDF** | One tap turns your extracted profile into a neat one-page CV, saved as PDF on your device. |
+| **Today's 5 questions** | A fresh set of interview questions from your CV skills appears on Home every day. |
 | **Pluggable portals** | Each portal is one file behind a common interface, so Naukri and others can be added without touching the rest. |
 
 ## Web app (mobile)
