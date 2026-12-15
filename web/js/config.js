@@ -11,7 +11,7 @@ export const CONFIG = {
   // Google sign-in for online mode (optional). The OAuth "Web client" ID that Firebase created when the
   // Google provider was enabled (Authentication → Sign-in method → Google → Web SDK configuration).
   // Public by design. Leave empty to hide Google sign-in; the app then stays fully offline.
-  googleClientId: '',
+  googleClientId: '610218439226-rgafghcvkto6mkg7jvijbt932johqkq5.apps.googleusercontent.com',
 
   // Owner of the admin page (#admin). Must match the email in firebase/firestore.rules.
   ownerEmail: 'vimal13789.work@gmail.com',
