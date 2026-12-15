@@ -12,6 +12,12 @@ import { CONFIG, lookupLicense, submitPaymentRequest, submitCouponRequest, fetch
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
 import { parseFeed, isNewCourse } from './core/feed.js';
+import { primaryData, parseAuthFragment } from './core/cloud.js';
+import { googleReady, startGoogleSignIn, finishGoogleSignIn, saveSummary, loadSummary, deleteSummary } from './cloud.js';
+
+// Back from Google sign-in: take the token out of the address before the router sees it
+const authReturn = parseAuthFragment(location.hash);
+if (authReturn) history.replaceState(null, '', `${location.pathname}${location.search}#home`);
 import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
 import { PATHS } from './data/paths.js';
 import { INTERVIEW, GENERAL, ASK_THEM, HR_ROUND } from './data/interview.js';
@@ -63,6 +69,7 @@ const DEFAULT_STATE = () => ({
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
   announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null, adminDevice: '', courseFeed: null,
+  mode: 'offline', cloud: null, cloudSynced: '', cloudRestore: null, loginPromptAt: null,
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -72,7 +79,7 @@ const STATUS = {
 const db = new LocalDB();
 let state = DEFAULT_STATE();
 let saveTimer = null;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => db.saveState(state).catch((e) => toast(`Could not save: ${e.message}`)), 150); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => db.saveState(state).catch((e) => toast(`Could not save: ${e.message}`)), 150); scheduleCloudSync(); }
 async function saveNow() { clearTimeout(saveTimer); await db.saveState(state); }
 const jobs = () => Object.values(state.jobs);
 const keywords = () => (state.settings.keywords.length ? state.settings.keywords : state.profile?.suggestedKeywords || []);
@@ -115,6 +122,8 @@ function start() {
   $('#app').hidden = false;
   if (!started) { window.addEventListener('hashchange', render); setupGlobalSearch(); started = true; }
   render();
+  if (authReturn) completeSignIn(); else maybeLoginPrompt();
+  if (state.mode === 'online') scheduleCloudSync();
   clearInterval(ticker);
   ticker = setInterval(tick, 30000);
   tick();
@@ -208,6 +217,7 @@ function render() {
   $('#nav-badge').textContent = due || '';
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
+  renderAccount();
   const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
@@ -341,7 +351,7 @@ function homeLearning() {
 function viewHome() {
   if (!state.profile) {
     const point = (title, text) => h('div', { class: 'point' }, h('b', {}, title), h('span', {}, text));
-    return [announcementBanner(), h('div', { class: 'welcome hero' },
+    return [announcementBanner(), restoreCard(), h('div', { class: 'welcome hero' },
       h('div', { class: 'welcome-text' }, h('h2', {}, 'Find the right job, faster'),
         h('div', { class: 'welcome-sub' }, 'Upload your CV once. Job Autopilot finds matching jobs in your cities, scores each one and helps you apply.'),
         h('div', { class: 'welcome-actions' }, h('button', { onclick: () => go('#cv') }, 'Upload CV'))),
@@ -1415,7 +1425,7 @@ function viewSettings() {
   drawCost();
 
   return [
-    h('h2', {}, 'Settings'),
+    h('div', { class: 'bar' }, h('h2', {}, 'Settings'), h('a', { href: '#data' }, 'Data & privacy, backup →')),
     h('div', { class: 'card' }, h('h3', {}, 'Search'),
       h('label', { class: 'f' }, h('span', {}, 'Locations')), listEditor('locations', 'Add a city', POPULAR_CITIES),
       h('label', { class: 'f' }, h('span', {}, 'Job titles / keywords')), listEditor('keywords', 'e.g. .NET Developer'),
@@ -1654,6 +1664,122 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   // A tapped notification asks the open app to show the right page (only in-app hashes are accepted)
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open' && /^#[a-z/]+$/.test(e.data.hash)) location.hash = e.data.hash; });
+}
+
+// ---------- Online / offline mode and Google sign-in ----------
+// Offline (default): everything stays in this browser. Online: the user signs in with Google and only a
+// small summary (skills, job titles, cities, keywords, years) is kept in their account, so it can be
+// restored on a new phone or after clearing the browser. The CV itself never leaves the device.
+const MODE_HELP = {
+  offline: 'Offline: everything, including your CV, stays only on this device. Nothing is sent to our server. If you clear the browser data, you will need to upload your CV again.',
+  online: 'Online: sign in with Google and your skills, job titles, cities and search keywords are saved securely in your account, so you can restore them on any device. Your CV file, contact details and job list stay only on this device.',
+};
+
+function modal(title, body, actions, { onClose } = {}) {
+  const close = () => { back.remove(); document.removeEventListener('keydown', esc); onClose?.(); };
+  const esc = (e) => { if (e.key === 'Escape') close(); };
+  const box = h('div', { class: 'modal card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('button', { class: 'modal-x', 'aria-label': 'Close', onclick: close }, '×'),
+    h('h2', {}, title), body, h('div', { class: 'row wrap modal-actions' }, actions(close)));
+  const back = h('div', { class: 'modal-back', onclick: (e) => { if (e.target === back) close(); } }, box);
+  document.addEventListener('keydown', esc);
+  document.body.append(back);
+  (box.querySelector('.modal-actions button') || box).focus();
+  return close;
+}
+
+function googleButton(label = 'Continue with Google') {
+  return h('button', { class: 'google-btn', onclick: () => {
+    if (!googleReady()) return toast('Google sign-in is coming soon. You can keep using the app offline.');
+    if (navigator.onLine === false) return toast('You are offline. Connect to the internet to sign in.');
+    try { startGoogleSignIn(); } catch (e) { toast(e.message); }
+  } }, h('span', { class: 'g-mark', 'aria-hidden': 'true' }, 'G'), label);
+}
+
+function loginDialog() {
+  modal('Save your progress',
+    h('div', { class: 'login-body' },
+      h('p', {}, 'Sign in with Google to keep your skills, job titles and cities in your account. Open the app on another phone or laptop and pick up where you left off.'),
+      h('ul', { class: 'login-points' },
+        h('li', {}, h('b', {}, 'Your CV stays on this device. '), 'Only a short skills summary is saved online.'),
+        h('li', {}, h('b', {}, 'You can go offline any time. '), 'Your online copy is then deleted.'),
+        h('li', {}, h('b', {}, 'Skip it if you like. '), 'Everything keeps working offline, but clearing the browser removes your data.'))),
+    (close) => [googleButton(), h('button', { class: 'ghost', onclick: () => { state.loginPromptAt = new Date().toISOString(); save(); close(); } }, 'Continue offline')],
+    { onClose: () => { state.loginPromptAt = new Date().toISOString(); save(); } });
+}
+
+// Ask once on a new visit; after "Continue offline" ask again only after 7 days
+function maybeLoginPrompt() {
+  if (state.cloud || location.hash.startsWith('#admin') || navigator.webdriver) return;
+  const last = Date.parse(state.loginPromptAt || '') || 0;
+  if (Date.now() - last < 7 * 864e5) return;
+  setTimeout(loginDialog, 600);
+}
+
+async function completeSignIn() {
+  if (authReturn.error) { toast(authReturn.error === 'access_denied' ? 'Sign-in cancelled.' : 'Google sign-in failed. Please try again.'); return; }
+  try {
+    state.cloud = await finishGoogleSignIn(authReturn);
+    state.mode = 'online';
+    state.loginPromptAt = new Date().toISOString();
+    const saved = await loadSummary(state.cloud).catch(() => null);
+    if (saved && !state.profile) {
+      state.cloudRestore = saved;
+      if (!state.settings.locations?.length && saved.locations.length) state.settings.locations = saved.locations;
+      if (!state.settings.keywords?.length && saved.keywords.length) state.settings.keywords = saved.keywords;
+    }
+    save(); render();
+    toast(`Signed in as ${state.cloud.email || state.cloud.name}. Online mode is on.`);
+  } catch (e) { toast(e.message); }
+}
+
+let cloudTimer = null;
+function scheduleCloudSync() {
+  if (state?.mode !== 'online' || !state.cloud || !state.profile) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(async () => {
+    const summary = primaryData(state);
+    const key = JSON.stringify(summary);
+    if (key === state.cloudSynced) return;
+    try { await saveSummary(state.cloud, summary); state.cloudSynced = key; state.cloud.syncedAt = new Date().toISOString(); db.saveState(state).catch(() => {}); renderAccount(); }
+    catch { /* offline or session ended: tried again on the next change */ }
+  }, 2000);
+}
+
+function goOffline() {
+  modal('Switch to offline?', h('p', {}, 'Your online copy (skills, titles, cities and keywords) will be deleted from the server and you will be signed out. Everything on this device stays as it is.'),
+    (close) => [h('button', { onclick: async () => {
+      try { if (state.cloud) await deleteSummary(state.cloud); } catch (e) { return toast(`Could not delete the online copy: ${e.message}`); }
+      state.cloud = null; state.mode = 'offline'; state.cloudSynced = ''; save(); close(); render(); toast('Offline mode. Your online copy was deleted.');
+    } }, 'Delete online copy and go offline'), h('button', { class: 'ghost', onclick: close }, 'Cancel')]);
+}
+
+function renderAccount() {
+  const box = $('#account');
+  if (!box) return;
+  const online = state.mode === 'online' && !!state.cloud;
+  const seg = (m, label) => h('span', { class: 'mode-item' },
+    h('button', { class: `mode-btn${(m === 'online') === online ? ' on' : ''}`, 'aria-pressed': String((m === 'online') === online), 'aria-describedby': `help-${m}`,
+      onclick: () => { if (m === 'online' && !online) { if (state.cloud) { state.mode = 'online'; save(); render(); } else loginDialog(); } else if (m === 'offline' && online) goOffline(); } },
+    h('span', { class: `mode-dot is-${m}` }), label),
+    h('span', { class: 'mode-tip', role: 'tooltip', id: `help-${m}` }, MODE_HELP[m]));
+  const who = state.cloud
+    ? h('details', { class: 'acct' }, h('summary', { 'aria-label': 'Account' }, h('span', { class: 'avatar' }, (state.cloud.name || state.cloud.email || '?').trim()[0].toUpperCase())),
+      h('div', { class: 'acct-menu card' }, h('b', {}, state.cloud.name || 'Signed in'), h('div', { class: 'muted small' }, state.cloud.email),
+        h('div', { class: 'muted small' }, state.cloud.syncedAt ? `Summary saved ${fmtDate(state.cloud.syncedAt)}` : 'Not saved yet'),
+        h('button', { class: 'ghost sm', onclick: () => goOffline() }, 'Sign out and delete online copy')))
+    : h('button', { class: 'signin sm', onclick: loginDialog }, 'Log in');
+  box.replaceChildren(h('div', { class: 'mode', role: 'group', 'aria-label': 'Data mode' }, seg('offline', 'Offline'), seg('online', 'Online')), who);
+}
+
+// Home card after signing in on a new device: what came back, and the one step left
+function restoreCard() {
+  const r = state.cloudRestore;
+  if (!r || state.profile) return null;
+  return h('div', { class: 'card banner' }, h('h3', {}, 'Welcome back'),
+    h('p', {}, `Your cities${r.keywords.length ? ' and search keywords' : ''} are restored from your account. Upload your CV once more to bring back the full profile; it is never stored online.`),
+    r.skills.length && h('div', { class: 'chips' }, r.skills.slice(0, 12).map((x) => h('span', { class: 'chip' }, x))),
+    h('button', { onclick: () => go('#cv') }, 'Upload CV'));
 }
 
 boot().catch((e) => { document.body.textContent = `Could not start: ${e.message}`; });

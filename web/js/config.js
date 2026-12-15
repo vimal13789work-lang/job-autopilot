@@ -8,6 +8,11 @@ export const CONFIG = {
   firebaseProjectId: 'job-autopilot-f468b',
   firebaseApiKey: 'AIzaSyAVz7WtImWwxWvmCZxcTjA6eyf2i8rDWoo',
 
+  // Google sign-in for online mode (optional). The OAuth "Web client" ID that Firebase created when the
+  // Google provider was enabled (Authentication → Sign-in method → Google → Web SDK configuration).
+  // Public by design. Leave empty to hide Google sign-in; the app then stays fully offline.
+  googleClientId: '',
+
   // Owner of the admin page (#admin). Must match the email in firebase/firestore.rules.
   ownerEmail: 'vimal13789.work@gmail.com',
 

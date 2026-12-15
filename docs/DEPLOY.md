@@ -101,6 +101,18 @@ The command line still works if you prefer it (with the key from step 1.7); it a
 
 
 
+## 4b. Online mode with Google sign-in (optional)
+
+Users choose **Offline** (default: everything stays in the browser) or **Online** in the top bar. Online mode signs them in with Google and keeps only a short summary in `users/{uid}`: skills, job titles, cities, search keywords and years of experience. The CV file, its text, contact details, jobs and API keys never leave the device. Going offline deletes that document and signs the user out.
+
+1. Firebase console → **Authentication → Sign-in method → Add new provider → Google**. Turn it on, pick a support email, save. Open the Google provider again and copy the **Web client ID** under *Web SDK configuration*.
+2. Firebase console → **Authentication → Settings → Authorized domains**: make sure `jobs.privacy360.online` is listed.
+3. Google Cloud console (same project) → **APIs & Services → Credentials** → open the web client created by Firebase (*Web client (auto created by Google Service)*). Add `https://jobs.privacy360.online` under **Authorized JavaScript origins** and `https://jobs.privacy360.online/` under **Authorized redirect URIs**. Save.
+4. Firestore → **Rules**: paste the updated `firebase/firestore.rules` (it adds the `users/{uid}` block) and publish.
+5. Put the Web client ID in `googleClientId` in `web/js/config.js` and push. Until it is set, the *Continue with Google* button only says sign-in is coming soon and the app stays offline.
+
+Sign-in works by redirect: the app sends the user to Google's account picker and Google returns an ID token in the address fragment, which Firebase Authentication exchanges for a session. No Google script is loaded into the app, so the strict Content-Security-Policy stays as it is.
+
 ## 5. What happens for users
 
 | State | Search for new jobs | Everything else (saved jobs, tailoring, reminders, backups) |

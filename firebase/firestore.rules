@@ -8,6 +8,7 @@ rules_version = '2';
 //   admins/{email}   admins read; only the owner adds or removes admins
 //   coupons/{CODE}   admins only; customers can only quote a code in a request (checked here, never listed)
 //   settings/announcement  public get; admins write (in-app banner)
+//   users/{uid}      online mode: only that signed-in user reads or writes their own skills summary
 //
 // An admin must sign in with Firebase Authentication AND have a verified email.
 // The owner email below must match ownerEmail in web/js/config.js.
@@ -146,6 +147,23 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['addedAt'])
         && request.resource.data.addedAt == request.time;
       allow delete: if isOwner();
+    }
+
+    // Online mode: each signed-in user keeps one summary (skills, titles, cities, keywords, years).
+    // Only that user can read, write or delete it. No CV, contact details or jobs are accepted.
+    function strList(l) {
+      return l is list && l.size() <= 60;
+    }
+    function validSummary(d) {
+      return d.keys().hasAll(['skills', 'titles', 'locations', 'keywords', 'updatedAt'])
+        && d.keys().hasOnly(['skills', 'titles', 'locations', 'keywords', 'totalYears', 'updatedAt'])
+        && strList(d.skills) && strList(d.titles) && strList(d.locations) && strList(d.keywords)
+        && (!('totalYears' in d) || (d.totalYears is int && d.totalYears >= 0 && d.totalYears <= 60))
+        && d.updatedAt == request.time;
+    }
+    match /users/{uid} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && validSummary(request.resource.data);
     }
 
     match /{document=**} {
