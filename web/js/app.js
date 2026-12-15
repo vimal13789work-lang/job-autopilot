@@ -22,6 +22,7 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
+import { hiddenReason, atsKeywords, icsEvent, researchLinks, funnel, staleDays } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
@@ -53,7 +54,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system',
+    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [],
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
@@ -292,6 +293,18 @@ function setupGlobalSearch() {
   });
 }
 
+function funnelCard() {
+  const f = funnel(jobs());
+  if (!f.steps[2].n) return null;
+  const max = Math.max(1, f.steps[0].n);
+  return h('div', { class: 'card' }, h('h3', {}, 'Your application funnel'),
+    f.steps.map((st) => h('div', { class: 'gap-row' }, h('div', { class: 'gap-name' }, st.label),
+      h('div', { class: 'gap-bar' }, h('div', { class: 'gap-fill', 'data-w': Math.round((st.n / max) * 100) })), h('div', { class: 'gap-n' }, String(st.n)))),
+    h('p', { class: 'small' }, `Response rate ${f.responseRate}% · interviews from ${f.interviewRate}% of applications`),
+    f.sources.length > 1 && h('p', { class: 'muted small' }, `Best sources: ${f.sources.slice(0, 3).map((x) => `${x.source} (${x.interviews}/${x.applied})`).join(', ')}`),
+    f.responseRate < 10 && f.steps[2].n >= 15 && h('p', { class: 'small why' }, 'Few replies so far: tailor your CV with the ATS keyword check on each job, and ask for referrals.'));
+}
+
 function strengthCard() {
   const ps = profileStrength(state);
   if (ps.percent >= 100) return null;
@@ -356,6 +369,7 @@ function viewHome() {
     setupCard(),
     strengthCard(),
     backupReminder(),
+    funnelCard(),
     homeLearning(),
     h('div', { class: 'card' }, h('h3', {}, 'Last 8 weeks'), weeklyChart(rows),
       h('div', { class: 'legend' }, h('span', { class: 'sw found' }), 'Found', h('span', { class: 'sw applied' }), 'Applied', h('span', { class: 'sw interviews' }), 'Interviews')),
@@ -414,7 +428,7 @@ async function runSearch({ auto = false } = {}) {
             found += list.length;
             for (const r of list) {
               const key = jobKey(r);
-              if (known.has(key)) continue;
+              if (known.has(key) || hiddenReason(r, s)) continue;
               const id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
               const job = { id, key, ...r, foundAt: new Date().toISOString(), searchKeyword: keyword };
               Object.assign(job, scoreJob(job, state.profile, kws));
@@ -476,6 +490,12 @@ function viewJobs(filter) {
       save(); render(); toast(`${old.length} moved to Closed`);
     } }, 'Close applications with no reply for 30+ days'),
     filter === 'offer' && offersCard(inTab),
+    filter === 'new' && inTab.some((j) => staleDays(j, 30)) && h('button', { class: 'ghost', onclick: () => {
+      const old = inTab.filter((j) => staleDays(j, 30));
+      if (!confirmAction(`Dismiss ${old.length} job(s) found more than 30 days ago? They are probably closed.`)) return;
+      for (const j of old) j.status = 'dismissed';
+      save(); render(); toast(`${old.length} old job(s) dismissed`);
+    } }, 'Dismiss jobs older than 30 days'),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
       h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t)))),
     listBox,
@@ -527,6 +547,7 @@ function jobCard(j) {
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
       noReply(j) > 0 && h('span', { class: 'chip warn' }, `No reply in ${noReply(j)} days`),
+      staleDays(j) > 0 && h('span', { class: 'chip warn', title: 'Old listings are often closed. Check before applying.' }, `Found ${staleDays(j)} days ago`),
       !['new', 'shortlisted'].includes(j.status) && h('div', { class: 'meta' }, STATUS[j.status] || j.status)),
     h('div', { class: 'btns' }, actions));
 }
@@ -569,6 +590,18 @@ function viewJob(id) {
   notes.value = j.notes || '';
   const desc = h('div', { class: 'desc' }); desc.textContent = j.description || 'No description available.';
   const before = companyHistory(jobs(), j);
+  const ats = state.cvText && j.description ? atsKeywords(j.description, state.cvText) : [];
+  const addToCalendar = (kind) => {
+    const at = kind === 'interview' ? j.interviewAt : j.remindAt;
+    if (!at) return toast(kind === 'interview' ? 'Set the interview date first' : 'Set the reminder date first');
+    const ics = icsEvent({
+      uid: `${j.id}-${kind}`, start: at, minutes: kind === 'interview' ? 60 : 15, url: j.url, location: kind === 'interview' ? j.location : '',
+      title: kind === 'interview' ? `Interview: ${j.title} at ${j.company}` : `Job Autopilot: ${j.reminderNote || `follow up with ${j.company}`}`,
+      description: [`${j.title} — ${j.company}`, j.notes].filter(Boolean).join('\n'),
+    });
+    download(`${kind}-${String(j.company || 'job').replace(/[^\w-]+/g, '-').slice(0, 30)}.ics`, ics, 'text/calendar');
+    toast('Calendar file downloaded. Open it to add the event to your calendar.');
+  };
   const learn = coursesForSkills(j.missing || [], allCourses(), rankCourses(allCourses(), { profileSkills: state.profile?.skills || [] }));
   return [
     h('a', { href: '#jobs', class: 'back' }, '← Jobs'),
@@ -581,7 +614,20 @@ function viewJob(id) {
         j.status === 'applied' && !j.followedUpAt && h('button', { class: 'ghost', onclick: () => { j.followedUpAt = new Date().toISOString(); save(); render(); } }, 'Followed up')),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.followedUpAt ? ` · followed up ${fmtDay(j.followedUpAt)}` : ''}`),
       before.length > 0 && h('div', { class: 'small why' }, `You have ${before.length} other application(s) at ${j.company}: ${before.slice(0, 3).map((b) => `${b.title} (${STATUS[b.status] || b.status})`).join(', ')}`),
-      h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details')),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details'),
+        j.company && h('button', { class: 'ghost sm', onclick: () => {
+          if (!confirmAction(`Hide all jobs from ${j.company}? New searches will skip them. You can undo this in Settings.`)) return;
+          state.settings.hiddenCompanies = [...new Set([...(state.settings.hiddenCompanies || []), j.company])];
+          for (const x of jobs()) if (x.status === 'new' && hiddenReason(x, state.settings)) x.status = 'dismissed';
+          save(); go('#jobs'); toast(`${j.company} hidden`);
+        } }, 'Hide this company'))),
+    j.company && h('details', { class: 'card' }, h('summary', {}, `Research ${j.company}`),
+      h('ul', { class: 'list' }, researchLinks(j.company).map((r) => h('li', {}, link(r.url, r.label)))),
+      h('p', { class: 'muted small' }, 'Check reviews, salaries and recent news before the interview. Use the people search to ask for a referral.')),
+    ats.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'ATS keyword check'),
+      h('p', { class: 'muted small' }, 'Words this job description repeats that your CV does not contain. Many companies filter CVs by keywords: add the ones that are true for you, in your own words.'),
+      h('div', { class: 'chips' }, ats.map((a) => h('span', { class: 'chip ats', title: `Appears ${a.count} times in the description` }, `${a.word} ×${a.count}`)))),
     learn.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Close the gaps for this job'),
       h('ul', { class: 'list' }, learn.map(({ skill, course }) => h('li', {}, h('b', {}, skill), ': ',
         course ? [link(course.url, course.title), ` (${course.cost === 'free' ? 'free' : 'paid'}${course.hours ? `, ~${course.hours} h` : ''}) `,
@@ -598,7 +644,11 @@ function viewJob(id) {
         h('button', { class: 'ghost', onclick: () => { letter.value = coverLetter(j, state.profile, state.answers, { tone: tone.value }); j.coverLetter = letter.value; save(); } }, 'Regenerate'))),
     h('div', { class: 'card' }, h('h3', {}, 'Interview & reminders'),
       h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, 'Interview'), interview), h('label', { class: 'f' }, h('span', {}, 'Remind me on'), remind)),
-      remindNote, h('label', { class: 'f' }, h('span', {}, 'Notes'), notes)),
+      remindNote,
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'ghost sm', onclick: () => addToCalendar('interview') }, 'Add interview to calendar'),
+        h('button', { class: 'ghost sm', onclick: () => addToCalendar('reminder') }, 'Add reminder to calendar')),
+      h('label', { class: 'f' }, h('span', {}, 'Notes'), notes)),
     h('details', { class: 'card' }, h('summary', {}, 'Job description'), desc),
     h('button', { class: 'danger', onclick: () => { if (confirmAction('Delete this job from your tracker?')) { delete state.jobs[id]; save(); go('#jobs'); } } }, 'Delete job'),
   ];
@@ -1271,6 +1321,7 @@ function rescore() {
 // ---------- Settings ----------
 function viewSettings() {
   const s = structuredClone(state.settings);
+  s.hiddenCompanies ||= []; s.excludeWords ||= [];
   const k = { ...state.keys };
   const a = { ...state.answers };
   const listEditor = (key, placeholder, popular) => {
@@ -1319,6 +1370,10 @@ function viewSettings() {
     h('div', { class: 'card' }, h('h3', {}, 'Search'),
       h('label', { class: 'f' }, h('span', {}, 'Locations')), listEditor('locations', 'Add a city', POPULAR_CITIES),
       h('label', { class: 'f' }, h('span', {}, 'Job titles / keywords')), listEditor('keywords', 'e.g. .NET Developer'),
+      h('details', { class: 'hide-rules' }, h('summary', {}, `Hidden companies and words (${(s.hiddenCompanies || []).length + (s.excludeWords || []).length})`),
+        h('p', { class: 'help' }, 'Jobs from these companies (for example your current employer), or with these words in the title, are skipped when searching.'),
+        h('label', { class: 'f' }, h('span', {}, 'Hidden companies')), listEditor('hiddenCompanies', 'Add a company to hide'),
+        h('label', { class: 'f' }, h('span', {}, 'Skip titles with these words')), listEditor('excludeWords', 'e.g. Intern, Sales, Trainee', ['Intern', 'Trainee', 'Sales', 'Fresher', 'Unpaid'])),
       h('div', { class: 'grid2' },
         h('label', { class: 'f' }, h('span', {}, 'Posted within'), h('select', { onchange: (e) => { s.datePosted = e.target.value; } },
           [['day', 'Past 24 hours'], ['week', 'Past week'], ['month', 'Past month']].map(([v, t]) => h('option', { value: v, selected: s.datePosted === v }, t)))),

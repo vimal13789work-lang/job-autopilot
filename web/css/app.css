@@ -293,3 +293,4 @@ nav.bottom a.active .ic { stroke-width: 2.4; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.chip.ats { background: color-mix(in srgb, var(--warn) 16%, var(--chip)); text-decoration: none; }
