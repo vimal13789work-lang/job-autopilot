@@ -426,6 +426,166 @@
    "credentialNote": "Pass the exam to earn a Microsoft certification, verifiable through Microsoft Learn and Credly.",
    "hours": 12,
    "popular": true
+  },
+  {
+   "id": "chai-aur-code-hi",
+   "title": "Chai aur Code: JavaScript, React and backend in Hindi",
+   "provider": "Chai aur Code (YouTube)",
+   "url": "https://www.youtube.com/channel/UCNQ6FEtztATuaVhZKCY28Yw",
+   "level": "beginner",
+   "skills": [
+    "JavaScript",
+    "React",
+    "Node.js"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 30,
+   "popular": true,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "campusx-hi",
+   "title": "CampusX: 100 days of machine learning and deep learning in Hindi",
+   "provider": "CampusX (YouTube)",
+   "url": "https://www.youtube.com/channel/UCCWi3hpnq_Pe03nGxuS7isg",
+   "level": "intermediate",
+   "skills": [
+    "Machine Learning",
+    "Python",
+    "Data Analysis"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 60,
+   "popular": true,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "krish-naik-hindi",
+   "title": "Krish Naik Hindi: generative AI, agentic AI and ML roadmaps",
+   "provider": "Krish Naik Hindi (YouTube)",
+   "url": "https://www.youtube.com/@krishnaikhindi",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "Machine Learning",
+    "Python"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 30,
+   "popular": true,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "gate-smashers-hi",
+   "title": "Gate Smashers: DBMS, SQL and computer science basics in Hindi",
+   "provider": "Gate Smashers (YouTube)",
+   "url": "https://www.youtube.com/@GateSmashers",
+   "level": "beginner",
+   "skills": [
+    "SQL"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 25,
+   "popular": false,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "thapa-technical-hi",
+   "title": "Thapa Technical: web development in Hindi",
+   "provider": "Thapa Technical (YouTube)",
+   "url": "https://www.youtube.com/@thapatechnical",
+   "level": "beginner",
+   "skills": [
+    "JavaScript",
+    "React",
+    "Node.js"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 25,
+   "popular": false,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "wscube-tech-hi",
+   "title": "WsCube Tech: web development, Python and digital marketing in Hindi",
+   "provider": "WsCube Tech (YouTube)",
+   "url": "https://www.youtube.com/@wscubetech",
+   "level": "beginner",
+   "skills": [
+    "JavaScript",
+    "Python",
+    "Marketing"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "none",
+   "credentialNote": "Free videos. No certificate.",
+   "format": "video",
+   "lang": [
+    "hi"
+   ],
+   "hours": 25,
+   "popular": false,
+   "addedAt": "2026-12-15"
+  },
+  {
+   "id": "ms-learn-hindi",
+   "title": "Microsoft Learn in Hindi: AI, Azure and Copilot",
+   "provider": "Microsoft Learn",
+   "url": "https://learn.microsoft.com/hi-in/",
+   "level": "beginner",
+   "skills": [
+    "Azure",
+    "Generative AI",
+    "MS Office"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "credential": "badge",
+   "credentialNote": "Free badges and trophies on your Microsoft Learn profile. Many modules are available in Hindi; some open in English.",
+   "format": "course",
+   "lang": [
+    "hi",
+    "en"
+   ],
+   "hours": 10,
+   "popular": false,
+   "addedAt": "2026-12-15"
   }
  ]
 }
