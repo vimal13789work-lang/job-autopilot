@@ -11,6 +11,7 @@ import { SKILLS } from './core/skills.js';
 import { CONFIG, lookupLicense, submitPaymentRequest, submitCouponRequest, fetchAnnouncement } from './licensing.js';
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
+import { parseFeed, isNewCourse } from './core/feed.js';
 import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
 import { PATHS } from './data/paths.js';
 import { INTERVIEW, GENERAL, ASK_THEM, HR_ROUND } from './data/interview.js';
@@ -61,7 +62,7 @@ const DEFAULT_STATE = () => ({
   jobs: {}, notified: [], lastSearchAt: null,
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
-  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null, adminDevice: '',
+  announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null, adminDevice: '', courseFeed: null,
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -109,6 +110,7 @@ function start() {
   if (CONFIG.licensingEnabled && !state.trialStartedAt) { state.trialStartedAt = new Date().toISOString(); save(); }
   refreshLicense(false);
   refreshAnnouncement();
+  loadCourseFeed();
   $('#lock').hidden = true;
   $('#app').hidden = false;
   if (!started) { window.addEventListener('hashchange', render); setupGlobalSearch(); started = true; }
@@ -338,9 +340,15 @@ function homeLearning() {
 
 function viewHome() {
   if (!state.profile) {
-    return [announcementBanner(), h('div', { class: 'card hero' }, h('h2', {}, 'Welcome to Job Autopilot'),
-      h('p', {}, 'Upload your CV to get started. It is read on this device and never uploaded anywhere.'),
-      h('button', { onclick: () => go('#cv') }, 'Upload CV')), setupCard()];
+    const point = (title, text) => h('div', { class: 'point' }, h('b', {}, title), h('span', {}, text));
+    return [announcementBanner(), h('div', { class: 'welcome hero' },
+      h('div', { class: 'welcome-text' }, h('h2', {}, 'Find the right job, faster'),
+        h('div', { class: 'welcome-sub' }, 'Upload your CV once. Job Autopilot finds matching jobs in your cities, scores each one and helps you apply.'),
+        h('div', { class: 'welcome-actions' }, h('button', { onclick: () => go('#cv') }, 'Upload CV'))),
+      h('div', { class: 'points' },
+        point('Matched to your CV', 'Every job gets a match score with the skills you have and the ones you lack.'),
+        point('You stay in control', 'Approve each job yourself or let it auto-approve after a delay.'),
+        point('Private by default', 'Your CV is read on this device and never uploaded.'))), setupCard()];
   }
   const { rows, totals } = weeklyStats(jobs());
   const today = appliedOn(jobs());
@@ -350,8 +358,14 @@ function viewHome() {
   return [
     announcementBanner(),
     planBanner(),
-    h('div', { class: 'bar' }, h('h2', {}, `Hello${state.profile.name ? `, ${state.profile.name.split(' ')[0]}` : ''}`),
-      h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs')),
+    h('div', { class: 'welcome' },
+      h('div', { class: 'welcome-text' },
+        h('h2', {}, `Hello${state.profile.name ? `, ${state.profile.name.split(' ')[0]}` : ''}`),
+        h('div', { class: 'welcome-sub' }, [state.profile.titles?.[0], state.settings.locations?.length ? state.settings.locations.join(', ') : null].filter(Boolean).join(' · ') || 'Your job search, on your terms'),
+        h('div', { class: 'chips' }, (state.profile.skills || []).slice(0, 6).map((sk) => h('span', { class: 'chip' }, sk)))),
+      h('div', { class: 'welcome-actions' },
+        h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs'),
+        h('a', { class: 'btn ghost', href: '#jobs' }, 'View jobs'))),
     h('div', { class: 'stats' },
       stat('Applied today', `${today}/${goal}`, today >= goal ? 'Daily goal reached' : `${goal - today} to go`),
       stat('Awaiting approval', jobs().filter((j) => j.status === 'new').length),
@@ -530,6 +544,14 @@ function setStatus(j, status, extra = {}) {
   save();
 }
 
+// Initials tile in place of a company logo (no images are fetched, so nothing leaks to logo services).
+function companyLogo(name = '', size = '') {
+  const words = String(name).replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
+  let hash = 0; for (const ch of String(name)) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return h('div', { class: `logo c${hash % 6} ${size}`.trim(), 'aria-hidden': 'true' }, initials);
+}
+
 function jobCard(j) {
   const cls = j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo';
   const act = (label, fn, c = '') => h('button', { class: c, onclick: (e) => { e.stopPropagation(); fn(); render(); } }, label);
@@ -540,10 +562,12 @@ function jobCard(j) {
     applied: [act('Got interview', () => go(`#job/${encodeURIComponent(j.id)}`), 'ghost')],
   }[j.status] || [];
   return h('div', { class: 'card job' },
-    h('div', { class: `score ${cls}`, title: 'Match with your CV' }, String(j.score)),
+    companyLogo(j.company),
     h('div', { class: 'job-main' },
       h('h3', {}, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title)),
-      h('div', { class: 'meta' }, [j.company, j.location, j.salary, j.postedAt && `Posted ${j.postedAt}`].filter(Boolean).join(' · ')),
+      h('div', { class: 'company' }, j.company),
+      h('div', { class: 'meta' }, [j.location, j.salary, j.postedAt && `Posted ${j.postedAt}`, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')),
+      h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'Match with your CV' }, `${j.score}% match`), j.status === 'new' && h('span', { class: 'tag new' }, 'New')),
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
       noReply(j) > 0 && h('span', { class: 'chip warn' }, `No reply in ${noReply(j)} days`),
@@ -606,8 +630,9 @@ function viewJob(id) {
   return [
     h('a', { href: '#jobs', class: 'back' }, '← Jobs'),
     h('div', { class: 'card' },
-      h('div', { class: 'job-head' }, h('div', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}` }, String(j.score)),
-        h('div', {}, h('h2', {}, j.title), h('div', { class: 'meta' }, [j.company, j.location, j.salary, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')))),
+      h('div', { class: 'job-head' }, companyLogo(j.company, 'lg'),
+        h('div', {}, h('h2', {}, j.title), h('div', { class: 'company' }, j.company), h('div', { class: 'meta' }, [j.location, j.salary, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')),
+          h('span', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}`, title: 'Match with your CV' }, `${j.score}% match`))),
       h('div', { class: 'row wrap' }, statusSel, link(j.url, 'Open listing', 'btn ghost'),
         j.status === 'new' && h('button', { onclick: () => { setStatus(j, 'shortlisted'); render(); } }, 'Approve'),
         ['shortlisted', 'new'].includes(j.status) && h('button', { onclick: () => { setStatus(j, 'applied'); render(); } }, 'Mark applied'),
@@ -718,8 +743,32 @@ const HUB_DEFAULT = {
 const HUB_KEEP = ['cost', 'level', 'credentialOnly', 'lang', 'skill', 'provider', 'format', 'duration', 'sort', 'savedOnly', 'hideDone'];
 const hub = { ...HUB_DEFAULT, compare: [], iq: '', selfTest: false, mock: null, prefsFor: null, focusToasted: false };
 const courseById = Object.fromEntries(COURSES.map((c) => [c.id, c]));
-const allCourses = () => [...COURSES, ...(state.learning.custom || [])];
-const getCourse = (id) => courseById[id] || (state.learning.custom || []).find((c) => c.id === id);
+let feedMemo = { src: undefined, list: [] };
+const feedCourses = () => {
+  if (feedMemo.src !== state.courseFeed) feedMemo = { src: state.courseFeed, list: parseFeed(state.courseFeed, { knownIds: Object.keys(courseById) }).courses };
+  return feedMemo.list;
+};
+const allCourses = () => [...COURSES, ...feedCourses(), ...(state.learning.custom || [])];
+const getCourse = (id) => courseById[id] || feedCourses().find((c) => c.id === id) || (state.learning.custom || []).find((c) => c.id === id);
+
+// New courses arrive through courses-feed.json on the server, checked at most every 12 hours.
+// The last copy is kept on the device, so the courses stay available offline.
+async function loadCourseFeed(force = false) {
+  const last = Date.parse(state.courseFeed?.checkedAt || '') || 0;
+  if (!force && Date.now() - last < 12 * 3600e3) return;
+  try {
+    const res = await fetch('courses-feed.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const before = new Set(feedCourses().map((c) => c.id));
+    const { updated, courses } = parseFeed(data, { knownIds: Object.keys(courseById) });
+    state.courseFeed = { updated, courses, checkedAt: new Date().toISOString() };
+    save();
+    const added = courses.filter((c) => !before.has(c.id)).length;
+    if (added && before.size) toast(`${added} new course${added > 1 ? 's' : ''} in the Skill Hub`);
+    if (added && location.hash.startsWith('#hub')) render();
+  } catch { /* offline: keep the saved copy */ }
+}
 const studyDaysCount = () => (state.learning.studyDays || []).length || 7;
 
 // Filters are remembered per device (restored once per loaded state)
@@ -882,7 +931,7 @@ function hubCourses(gap, skills) {
           L.custom = [...(L.custom || []), c].slice(-100); save(); render(); toast('Course added');
         } catch (e) { toast(e.message); }
       } }, 'Add course')),
-    h('p', { class: 'muted small' }, `Course details were checked on ${fmtDay(REVIEWED)}. Prices and certificate rules can change, so confirm on the provider's site before paying.`),
+    h('p', { class: 'muted small' }, `Course details were checked on ${fmtDay(state.courseFeed?.updated > REVIEWED ? state.courseFeed.updated : REVIEWED)}. New courses are added online and appear here automatically. Prices and certificate rules can change, so confirm on the provider's site before paying.`),
   ];
 }
 
@@ -900,7 +949,7 @@ function courseCard(c, { drawList, drawCompare } = {}) {
   return h('div', { class: `card course${L.hidden[c.id] ? ' dim' : ''}` },
     h('div', { class: 'course-head' },
       h('h3', {}, link(c.url, c.title)),
-      h('span', { class: `tag ${c.cost === 'free' ? 'free' : 'paid'}` }, c.cost === 'free' ? 'Free' : 'Paid')),
+      h('span', { class: 'row' }, isNewCourse(c) && h('span', { class: 'tag new' }, 'New'), h('span', { class: `tag ${c.cost === 'free' ? 'free' : 'paid'}` }, c.cost === 'free' ? 'Free' : 'Paid'))),
     h('div', { class: 'meta' }, [c.provider, cap(c.level), c.hours ? `~${c.hours} h` : null, FORMATS[c.format] || 'Self-paced', (c.lang || []).includes('hi') ? 'Hindi' : null].filter(Boolean).join(' · ')),
     h('div', { class: 'chips' },
       h('span', { class: `chip cred ${c.credential}` }, CREDENTIAL_LABEL[c.credential]),

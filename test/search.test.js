@@ -59,7 +59,7 @@ test('header search, profile strength and icon navigation in the browser', async
     const sprite = await page.request.get(`${base}icons/sprite.svg`);
     assert.strictEqual(sprite.status(), 200);
     assert.match(await sprite.text(), /<symbol id="i-jobs"/);
-    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector('nav.bottom')).flexDirection), 'column', 'side navigation on wide screens');
+    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector('nav.bottom')).flexDirection), 'row', 'navigation sits in the top bar on wide screens');
 
     // "/" focuses the search; results open the right place
     await page.keyboard.press('/');

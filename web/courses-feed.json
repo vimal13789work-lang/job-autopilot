@@ -1,0 +1,431 @@
+{
+ "updated": "2026-12-15",
+ "note": "Extra Skill Hub courses. Edit this file to add courses; the app loads it on start, so new courses appear without an app update. Fields match web/js/data/courses.js; addedAt (YYYY-MM-DD) shows a New badge for 60 days.",
+ "courses": [
+  {
+   "id": "anthropic-claude-101",
+   "title": "Claude 101",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/claude-101",
+   "level": "beginner",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 2,
+   "popular": true
+  },
+  {
+   "id": "anthropic-ai-fluency",
+   "title": "AI Fluency: Framework and foundations",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/ai-fluency-framework-foundations",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "Communication"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 3,
+   "popular": true
+  },
+  {
+   "id": "anthropic-ai-fluency-students",
+   "title": "AI Fluency for students",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/ai-fluency-for-students",
+   "level": "beginner",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 1
+  },
+  {
+   "id": "anthropic-claude-api",
+   "title": "Building with the Claude API",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/building-with-the-claude-api",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python",
+    "REST API"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 12,
+   "popular": true
+  },
+  {
+   "id": "anthropic-mcp",
+   "title": "Introduction to Model Context Protocol",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python",
+    "Integration"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 2
+  },
+  {
+   "id": "anthropic-claude-code",
+   "title": "Claude Code in action",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/claude-code-in-action",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "DevOps"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 2
+  },
+  {
+   "id": "anthropic-agent-skills",
+   "title": "Introduction to agent skills",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/introduction-to-agent-skills",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 1
+  },
+  {
+   "id": "anthropic-evals",
+   "title": "Introduction to evals",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/introduction-to-evals",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Testing"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "certificate",
+   "credentialNote": "Free certificate of completion from Anthropic Academy after you finish (confirm on the site).",
+   "hours": 1
+  },
+  {
+   "id": "openai-ai-foundations",
+   "title": "AI Foundations",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "beginner",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 3,
+   "popular": true
+  },
+  {
+   "id": "openai-agents-workflows",
+   "title": "Agents and Workflows",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "beginner",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 3
+  },
+  {
+   "id": "openai-rag",
+   "title": "Build with Retrieval-Augmented Generation",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 4
+  },
+  {
+   "id": "openai-agentic-systems",
+   "title": "Design and Build Agentic Systems",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "advanced",
+   "skills": [
+    "Generative AI",
+    "Python",
+    "Microservices"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 5
+  },
+  {
+   "id": "openai-evaluate-apps",
+   "title": "Evaluate AI Applications",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Testing"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 3
+  },
+  {
+   "id": "openai-codex",
+   "title": "Get Started with Codex",
+   "provider": "OpenAI Academy",
+   "url": "https://academy.openai.com/",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "DevOps"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free OpenAI Academy badge; finish every course in the pathway and score 80%+ on each assessment for a certificate of completion.",
+   "hours": 2
+  },
+  {
+   "id": "google-ai-essentials",
+   "title": "Google AI Essentials",
+   "provider": "Google Skills",
+   "url": "https://www.skills.google/paths/2336",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "MS Office"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free skill badge on your Google Skills profile.",
+   "hours": 8,
+   "popular": true
+  },
+  {
+   "id": "google-genai-leader",
+   "title": "Generative AI Leader",
+   "provider": "Google Skills",
+   "url": "https://www.skills.google/paths/1951",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "Project Management"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free skill badges; the Generative AI Leader certification exam is paid.",
+   "hours": 10
+  },
+  {
+   "id": "google-mcp-adk",
+   "title": "Use Model Context Protocol (MCP) tools with ADK agents",
+   "provider": "Google Skills",
+   "url": "https://www.skills.google/focuses/132178",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python",
+    "GCP"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "hours": 1
+  },
+  {
+   "id": "google-gemini-code-assist",
+   "title": "Kickstarting application development with Gemini Code Assist",
+   "provider": "Google Skills",
+   "url": "https://www.skills.google/course_templates/1399",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "GCP"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free skill badge on your Google Skills profile.",
+   "hours": 2
+  },
+  {
+   "id": "ms-learn-ai-hub",
+   "title": "AI skills on Microsoft Learn: agents, Copilot and Azure AI",
+   "provider": "Microsoft Learn",
+   "url": "https://learn.microsoft.com/en-us/ai/",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "Azure"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "badge",
+   "credentialNote": "Free badges and trophies on your Microsoft Learn profile.",
+   "hours": 10,
+   "popular": true
+  },
+  {
+   "id": "ms-azure-ai-fundamentals",
+   "title": "Microsoft Certified: Azure AI Fundamentals",
+   "provider": "Microsoft",
+   "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-fundamentals/",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "Machine Learning",
+    "Azure"
+   ],
+   "cost": "paid",
+   "price": "Study material is free; the exam has a fee set by Microsoft (check the current fee in INR on their site)",
+   "format": "exam",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2026-12-15",
+   "credential": "exam",
+   "credentialNote": "Pass the exam to earn a Microsoft certification, verifiable through Microsoft Learn and Credly.",
+   "hours": 12,
+   "popular": true
+  }
+ ]
+}

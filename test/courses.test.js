@@ -63,7 +63,7 @@ test('Skill Hub page shows personalised sections and filters', async () => {
     assert.match(firstGapCourse, /Fills your gap: Kubernetes/);
     assert.match(await page.locator('#view').innerText(), /Level up your strengths/);
     await page.click('.seg button:has-text("Paid")');
-    const tags = await page.locator('.course .tag').allInnerTexts();
+    const tags = await page.locator('.course .tag.free, .course .tag.paid').allInnerTexts();
     assert.ok(tags.length && tags.every((t) => t === 'Paid'));
     const hrefs = await page.locator('.course h3 a').evaluateAll((as) => as.map((a) => [a.protocol, a.rel]));
     assert.ok(hrefs.every(([p, rel]) => p === 'https:' && /noopener/.test(rel)));

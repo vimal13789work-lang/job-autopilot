@@ -120,7 +120,7 @@ test('messages, offers, answer bank, theme and backup reminder in the browser', 
     await page.goto(`${base}#settings`);
     await page.selectOption('select[aria-label="Theme"]', 'dark');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(15, 18, 22)');
+    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(14, 17, 22)');
     await page.waitForTimeout(300);
     await page.reload(); await page.waitForSelector('#view .card');
     assert.strictEqual(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
