@@ -255,9 +255,14 @@ function setupCard() {
   const steps = setupSteps(state, { providersReady: Object.entries(PROVIDERS).some(([id, p]) => state.settings.sources[id] && p.ready(state.keys)) });
   const left = steps.filter((x) => !x.done).length;
   if (!left || state.setupHidden) return null;
-  return h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, `Getting started (${steps.length - left}/${steps.length})`),
+  const next = steps.find((x) => !x.done);
+  const pct = Math.round(((steps.length - left) / steps.length) * 100);
+  return h('div', { class: 'card setup-card' }, h('div', { class: 'bar' }, h('h3', {}, `Getting started (${steps.length - left}/${steps.length})`),
     state.profile && h('button', { class: 'ghost sm', onclick: () => { state.setupHidden = true; save(); render(); } }, 'Hide')),
-  h('ol', { class: 'setup' }, steps.map((x) => h('li', { class: x.done ? 'done' : '' }, x.done ? `✓ ${x.text}` : h('a', { href: x.href }, x.text)))));
+  h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Setup progress' }, h('div', { class: `gap-fill w${Math.round(pct / 5) * 5}` })),
+  h('ol', { class: 'setup stepper' }, steps.map((x, i) => h('li', { class: x.done ? 'done' : x === next ? 'current' : '' },
+    h('span', { class: 'step-n', 'aria-hidden': 'true' }, x.done ? '✓' : String(i + 1)), x.done ? h('span', {}, x.text) : h('a', { href: x.href }, x.text)))),
+  next && h('a', { class: 'btn', href: next.href }, `Next: ${next.text}`));
 }
 
 // Data lives only on this device, so remind the user to keep a backup every two weeks
@@ -482,7 +487,7 @@ async function runSearch({ auto = false } = {}) {
 // ---------- Jobs ----------
 const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['low_match', 'Low match'], ['closed', 'Closed'], ['all', 'All']];
 
-const jobsUi = { q: '', sort: 'score' };
+const jobsUi = { q: '', sort: 'score', view: 'list' };
 function viewJobs(filter) {
   filter = FILTERS.some(([f]) => f === filter) ? filter : 'new';
   const all = jobs();
@@ -499,8 +504,13 @@ function viewJobs(filter) {
   search.addEventListener('input', () => { jobsUi.q = search.value.slice(0, 80); drawList(); });
   const count = (f) => all.filter((j) => (f === 'all' ? true : f === 'closed' ? ['rejected', 'dismissed'].includes(j.status) : j.status === f)).length;
   const s = state.settings;
+  const head = h('div', { class: 'bar' }, h('h2', {}, 'Jobs'), h('div', { class: 'row' },
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, ['list', 'board'].map((v) => h('button', { class: jobsUi.view === v ? 'on' : '', 'aria-pressed': String(jobsUi.view === v), onclick: () => { jobsUi.view = v; render(); } }, v === 'list' ? 'List' : 'Board'))),
+      h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs')));
+  if (jobsUi.view === 'board') return [head, h('p', { class: 'muted small' }, 'Drag a card to another column, or use its menu, to update where each application stands. New jobs wait in the List view for approval.'), boardView(all), manualAddCard()];
   return [
-    h('div', { class: 'bar' }, h('h2', {}, 'Jobs'), h('button', { onclick: runSearch, id: 'btn-search' }, 'Search jobs')),
+    head,
+    filter === 'new' && inTab.length > 0 && h('div', { class: 'swipe-hint muted small' }, 'Tip: swipe a card right to approve or left to dismiss.'),
     h('div', { class: 'chips scroll' }, FILTERS.map(([f, t]) => h('a', { href: `#jobs/${f}`, class: `pill ${f === filter ? 'on' : ''}` }, `${t} `, h('span', { class: 'count' }, String(count(f)))))),
     filter === 'new' && h('div', { class: 'muted small' }, s.approveMode === 'auto'
       ? `Auto-approve is on: jobs move to "Ready to apply" after ${delayText(s.autoApproveDelaySec)} unless you dismiss them.`
@@ -571,7 +581,7 @@ function jobCard(j) {
     shortlisted: [link(j.url, 'Open listing', 'btn ghost'), act('Mark applied', () => setStatus(j, 'applied'))],
     applied: [act('Got interview', () => go(`#job/${encodeURIComponent(j.id)}`), 'ghost')],
   }[j.status] || [];
-  return h('div', { class: 'card job' },
+  const card = h('div', { class: 'card job' },
     companyLogo(j.company),
     h('div', { class: 'job-main' },
       h('h3', {}, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title)),
@@ -584,6 +594,51 @@ function jobCard(j) {
       staleDays(j) > 0 && h('span', { class: 'chip warn', title: 'Old listings are often closed. Check before applying.' }, `Found ${staleDays(j)} days ago`),
       !['new', 'shortlisted'].includes(j.status) && h('div', { class: 'meta' }, STATUS[j.status] || j.status)),
     h('div', { class: 'btns' }, actions));
+  if (j.status === 'new') enableSwipe(card, () => { setStatus(j, 'shortlisted'); toast(`Approved: ${j.title}`); render(); }, () => { setStatus(j, 'dismissed'); toast(`Dismissed: ${j.title}`); render(); });
+  return card;
+}
+
+// Phones: swipe a job card right to approve, left to dismiss (buttons still work everywhere)
+function enableSwipe(el, onRight, onLeft) {
+  let x0 = null; let y0 = 0; let dx = 0; let locked = false;
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' || e.target.closest('button, a, select, input')) return; x0 = e.clientX; y0 = e.clientY; dx = 0; locked = false; });
+  el.addEventListener('pointermove', (e) => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    if (!locked && Math.abs(e.clientY - y0) > 24 && Math.abs(dx) < 24) { x0 = null; return; } // vertical scroll wins
+    if (Math.abs(dx) > 12) locked = true;
+    if (!locked) return;
+    el.classList.add('swiping');
+    el.style.setProperty('--dx', `${dx}px`);
+    el.classList.toggle('swipe-right', dx > 40); el.classList.toggle('swipe-left', dx < -40);
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null; el.classList.remove('swiping', 'swipe-right', 'swipe-left'); el.style.removeProperty('--dx');
+    if (dx > 100) onRight(); else if (dx < -100) onLeft();
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+
+// Board view: one column per stage; move a job by dragging (laptop) or with its menu (phone)
+const BOARD = [['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Not selected']];
+function boardView(all) {
+  const move = (j, to) => { if (j.status === to) return; setStatus(j, to); toast(`${j.title} → ${STATUS[to]}`); render(); };
+  return h('div', { class: 'board' }, BOARD.map(([st, title]) => {
+    const items = sortJobs(all.filter((j) => j.status === st), 'newest');
+    const col = h('section', { class: `board-col st-${st}`, 'aria-label': title },
+      h('header', {}, h('b', {}, title), h('span', { class: 'count' }, String(items.length))),
+      items.length ? items.map((j) => {
+        const sel = h('select', { class: 'sm', 'aria-label': `Move ${j.title}`, onchange: (e) => move(j, e.target.value) }, BOARD.map(([v, t]) => h('option', { value: v, selected: v === st }, t)));
+        return h('article', { class: 'board-card', draggable: 'true', ondragstart: (e) => { e.dataTransfer.setData('text/plain', j.id); e.dataTransfer.effectAllowed = 'move'; } },
+          h('div', { class: 'row' }, companyLogo(j.company, 'sm'), h('div', {}, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title), h('div', { class: 'meta' }, j.company))),
+          h('div', { class: 'row board-foot' }, h('span', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}` }, `${j.score}%`), sel));
+      }) : h('div', { class: 'board-empty' }, 'Drop a job here'));
+    col.addEventListener('dragover', (e) => { e.preventDefault(); col.classList.add('drop'); });
+    col.addEventListener('dragleave', () => col.classList.remove('drop'));
+    col.addEventListener('drop', (e) => { e.preventDefault(); col.classList.remove('drop'); const j = state.jobs[e.dataTransfer.getData('text/plain')]; if (j) move(j, st); });
+    return col;
+  }));
 }
 
 function manualAddCard() {
