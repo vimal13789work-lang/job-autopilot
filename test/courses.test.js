@@ -76,7 +76,9 @@ test('learning paths, streaks, demand and interview data are consistent', async 
   const { PATHS } = await imp('data/paths.js');
   const { COURSES } = await imp('data/courses.js');
   const { INTERVIEW, GENERAL } = await imp('data/interview.js');
-  const byId = Object.fromEntries(COURSES.map((c) => [c.id, c]));
+  const feed = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'web/courses-feed.json'), 'utf8')).courses;
+  const byId = Object.fromEntries([...COURSES, ...feed].map((c) => [c.id, c]));
+  for (const p of PATHS) for (const s of p.steps) assert.ok(byId[s.courses[0]], `${p.id}: first course of each step must exist`);
   for (const p of PATHS) for (const s of p.steps) {
     assert.ok(SKILLS[s.skill], `${p.id}: unknown skill ${s.skill}`);
     for (const id of s.courses) assert.ok(byId[id], `${p.id}: unknown course ${id}`);

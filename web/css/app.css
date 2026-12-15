@@ -551,3 +551,15 @@ button.signin { padding: 5px 14px; font-size: 13px; }
 .welcome.hero { flex-wrap: nowrap; justify-content: flex-start; }
 @media (min-width: 1024px) { main#view > .board { max-width: 1132px; } }
 .board { grid-auto-columns: minmax(205px, 1fr); }
+.btn.wa { color: #128c4a; border-color: #25d366; }
+.btn.wa:hover { background: #e9fbf0; }
+.portal-links .btn { color: #fff; }
+.btn.portal-naukri { background: #275df5; } .btn.portal-linkedin { background: #0a66c2; } .btn.portal-indeed { background: #2557a7; }
+.portal-card select { width: auto; flex: 1 1 160px; }
+.score.big { font-size: 16px; padding: 4px 14px; }
+.checks { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; font-size: 14px; }
+.checks li { display: flex; gap: 8px; align-items: flex-start; }
+.checks .ck { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; flex: none; }
+.checks li.ok .ck { background: var(--ok-soft); color: var(--ok); }
+.checks li.bad .ck { background: #fdeceb; color: var(--bad); }
+.checks li.ok { color: var(--muted); }

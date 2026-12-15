@@ -60,12 +60,35 @@ export const PATHS = [
     ],
   },
   {
+    id: 'ai-at-work',
+    roles: ['Business Analyst', 'Project Manager', 'Product Manager', 'Marketing Manager', 'HR Executive', 'Operations Manager', 'Sales Executive', 'Accountant'],
+    title: 'Use AI at work (any job)',
+    steps: [
+      { title: 'What AI can and cannot do', skill: 'Generative AI', courses: ['anthropic-ai-fluency', 'openai-ai-foundations', 'dlai-short-courses'] },
+      { title: 'Everyday AI for office work', skill: 'Generative AI', courses: ['google-ai-essentials', 'anthropic-claude-101', 'ms-learn-ai-hub'] },
+      { title: 'AI explained in Hindi', skill: 'Generative AI', courses: ['krish-naik-hindi', 'ms-learn-hindi'] },
+      { title: 'An AI certificate for your CV', skill: 'Generative AI', courses: ['ms-azure-ai-fundamentals', 'google-genai-leader'] },
+    ],
+  },
+  {
+    id: 'ai-agents',
+    roles: ['AI Engineer', 'Generative AI Engineer', 'Software Engineer', 'Backend Developer'],
+    title: 'Build AI apps and agents',
+    steps: [
+      { title: 'Python', skill: 'Python', courses: ['cs50p', 'python-tutorial'] },
+      { title: 'Build with LLM APIs', skill: 'Generative AI', courses: ['anthropic-claude-api', 'openai-rag', 'hf-llm-course'] },
+      { title: 'Agents and tools (MCP)', skill: 'Generative AI', courses: ['anthropic-mcp', 'openai-agentic-systems', 'google-mcp-adk'] },
+      { title: 'Test and evaluate AI apps', skill: 'Testing', courses: ['anthropic-evals', 'openai-evaluate-apps'] },
+      { title: 'AI coding assistants', skill: 'DevOps', courses: ['anthropic-claude-code', 'openai-codex'] },
+    ],
+  },
+  {
     id: 'genai',
     roles: ['AI Engineer', 'Machine Learning Engineer', 'Data Scientist'],
     title: 'AI and generative AI engineer',
     steps: [
       { title: 'Python', skill: 'Python', courses: ['cs50p', 'python-tutorial'] },
-      { title: 'Machine learning basics', skill: 'Machine Learning', courses: ['ml-crash-course', 'ml-specialization'] },
+      { title: 'Machine learning basics', skill: 'Machine Learning', courses: ['ml-crash-course', 'ml-specialization', 'campusx-hi'] },
       { title: 'Generative AI and LLMs', skill: 'Generative AI', courses: ['dlai-short-courses', 'hf-llm-course'] },
     ],
   },

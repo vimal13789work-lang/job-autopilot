@@ -119,3 +119,27 @@ export function staleDays(job, days = 14, now = Date.now()) {
   const d = Math.floor((now - Date.parse(job.foundAt)) / DAY);
   return d >= days ? d : 0;
 }
+
+// "Search on job sites": ready-made searches that open the big portals in a new tab with the
+// user's titles and cities filled in. Nothing is sent anywhere until the user opens a link.
+const slug = (s) => String(s || '').toLowerCase().replace(/\.net\b/g, 'dot net').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+export function portalSearchLinks(keyword, location = '', { years = null } = {}) {
+  const k = String(keyword || '').trim().slice(0, 80);
+  const l = String(location || '').trim().slice(0, 60);
+  if (!k) return [];
+  const remote = /^remote$/i.test(l);
+  const city = remote ? '' : l;
+  const naukriPath = `${slug(k)}-jobs${city ? `-in-${slug(city)}` : ''}`;
+  const nq = new URLSearchParams({ k, ...(city ? { l: city } : {}), ...(Number.isInteger(years) && years >= 0 && years <= 40 ? { experience: String(years) } : {}) });
+  return [
+    { portal: 'Naukri', url: `https://www.naukri.com/${naukriPath}?${nq}` },
+    { portal: 'LinkedIn', url: `https://www.linkedin.com/jobs/search/?${new URLSearchParams({ keywords: k, location: remote ? 'India' : city || 'India', ...(remote ? { f_WT: '2' } : {}) })}` },
+    { portal: 'Indeed', url: `https://in.indeed.com/jobs?${new URLSearchParams({ q: k, l: remote ? 'Remote' : city })}` },
+  ];
+}
+
+export const JOB_SOURCES = ['LinkedIn', 'Naukri', 'Indeed', 'Glassdoor'];
+export function jobSource(j) {
+  const p = String(j?.publisher || '').toLowerCase();
+  return JOB_SOURCES.find((s) => p.includes(s.toLowerCase())) || (p === 'manual' ? 'Manual' : 'Other');
+}

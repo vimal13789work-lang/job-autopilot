@@ -12,6 +12,7 @@ import { CONFIG, lookupLicense, submitPaymentRequest, submitCouponRequest, fetch
 import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
 import { parseFeed, isNewCourse } from './core/feed.js';
+import { cvHealth, linkedinHeadline, linkedinAbout } from './core/cvcheck.js';
 import { primaryData, parseAuthFragment } from './core/cloud.js';
 import { googleReady, startGoogleSignIn, finishGoogleSignIn, saveSummary, loadSummary, deleteSummary } from './cloud.js';
 
@@ -29,7 +30,7 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
-import { hiddenReason, atsKeywords, icsEvent, researchLinks, funnel, staleDays } from './core/extras.js';
+import { hiddenReason, atsKeywords, icsEvent, researchLinks, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
@@ -487,7 +488,7 @@ async function runSearch({ auto = false } = {}) {
 // ---------- Jobs ----------
 const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['low_match', 'Low match'], ['closed', 'Closed'], ['all', 'All']];
 
-const jobsUi = { q: '', sort: 'score', view: 'list' };
+const jobsUi = { q: '', sort: 'score', view: 'list', source: 'all' };
 function viewJobs(filter) {
   filter = FILTERS.some(([f]) => f === filter) ? filter : 'new';
   const all = jobs();
@@ -496,7 +497,7 @@ function viewJobs(filter) {
   const list = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter);
   const listBox = h('div', {});
   const drawList = () => {
-    const shown = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter);
+    const shown = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter).filter((j) => !jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source);
     listBox.replaceChildren(...(shown.length ? shown.map(jobCard) : [h('div', { class: 'empty' }, jobsUi.q ? 'No jobs match your search.' : all.length ? 'Nothing here.' : 'No jobs yet. Press "Search jobs" or add one manually below.')]));
   };
   drawList();
@@ -531,11 +532,29 @@ function viewJobs(filter) {
       save(); render(); toast(`${old.length} old job(s) dismissed`);
     } }, 'Dismiss jobs older than 30 days'),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
-      h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t)))),
+      h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t))),
+      h('select', { 'aria-label': 'Job source', onchange: (e) => { jobsUi.source = e.target.value; drawList(); } }, ['all', ...JOB_SOURCES, 'Manual', 'Other'].map((v) => h('option', { value: v, selected: (jobsUi.source || 'all') === v }, v === 'all' ? 'All sources' : v)))),
     listBox,
+    portalSearchCard(),
     manualAddCard(),
     all.length > 0 && h('button', { class: 'ghost', onclick: () => download(`job-tracker-${dayKey()}.csv`, jobsCsv(sortJobs(all, 'newest'), STATUS), 'text/csv') }, 'Download tracker (CSV)'),
   ];
+}
+
+// Open ready-made searches on Naukri, LinkedIn and Indeed in a new tab (titles x cities from Settings)
+function portalSearchCard() {
+  const kws = keywords().slice(0, 4);
+  const cities = (state.settings.locations || []).slice(0, 6);
+  if (!kws.length) return null;
+  const years = Number.isInteger(state.answers.totalYears) ? state.answers.totalYears : state.profile?.totalYears;
+  const kw = h('select', { 'aria-label': 'Job title' }, kws.map((k) => h('option', { value: k }, k)));
+  const city = h('select', { 'aria-label': 'City' }, (cities.length ? cities : ['India']).map((c) => h('option', { value: c }, c)));
+  const out = h('div', { class: 'row wrap portal-links' });
+  const draw = () => out.replaceChildren(...portalSearchLinks(kw.value, city.value === 'India' ? '' : city.value, { years }).map((l) => link(l.url, `Open on ${l.portal} ↗`, `btn portal-${l.portal.toLowerCase()}`)));
+  kw.addEventListener('change', draw); city.addEventListener('change', draw); draw();
+  return h('div', { class: 'card portal-card' }, h('h3', {}, 'Search on Naukri, LinkedIn and Indeed'),
+    h('p', { class: 'muted small' }, 'Opens the site in a new tab with your job title and city filled in. Found something good? Add it below with "Add a job manually" to track it here.'),
+    h('div', { class: 'row wrap' }, kw, city), out);
 }
 
 function offersCard(list) {
@@ -591,6 +610,7 @@ function jobCard(j) {
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
       noReply(j) > 0 && h('span', { class: 'chip warn' }, `No reply in ${noReply(j)} days`),
+      j.referral?.name && h('span', { class: 'chip ok' }, `Referral: ${REFERRAL[j.referral.status] || 'To ask'}`),
       staleDays(j) > 0 && h('span', { class: 'chip warn', title: 'Old listings are often closed. Check before applying.' }, `Found ${staleDays(j)} days ago`),
       !['new', 'shortlisted'].includes(j.status) && h('div', { class: 'meta' }, STATUS[j.status] || j.status)),
     h('div', { class: 'btns' }, actions));
@@ -660,6 +680,24 @@ function manualAddCard() {
 }
 
 // ---------- Job detail ----------
+const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(String(text).slice(0, 1500))}`;
+const REFERRAL = { ask: 'To ask', asked: 'Asked', referred: 'Referred', declined: 'Declined', none: 'No reply' };
+
+// Referral for one job: who can refer you and where it stands
+function referralCard(j) {
+  const r = j.referral || {};
+  const upd = (k, v) => { j.referral = { ...(j.referral || {}), [k]: v, updatedAt: new Date().toISOString() }; if (k === 'status' && v === 'asked' && !j.referral.askedAt) j.referral.askedAt = j.referral.updatedAt; save(); };
+  return h('details', { class: 'card', open: !!r.name },
+    h('summary', {}, r.name ? `Referral: ${r.name} (${REFERRAL[r.status] || 'To ask'})` : 'Referral'),
+    h('p', { class: 'muted small' }, 'A referral from someone inside the company is often the fastest way to an interview. Note who can refer you and track it here.'),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'f' }, h('span', {}, 'Person'), h('input', { value: r.name || '', maxlength: '80', placeholder: 'Name', oninput: (e) => upd('name', e.target.value.slice(0, 80)) })),
+      h('label', { class: 'f' }, h('span', {}, 'How you know them'), h('input', { value: r.via || '', maxlength: '80', placeholder: 'LinkedIn, ex-colleague, college…', oninput: (e) => upd('via', e.target.value.slice(0, 80)) })),
+      h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: (e) => { upd('status', e.target.value); render(); } }, Object.entries(REFERRAL).map(([k, v]) => h('option', { value: k, selected: (r.status || 'ask') === k }, v))))),
+    r.askedAt && h('div', { class: 'meta' }, `Asked ${fmtDay(r.askedAt)}`),
+    j.company && h('div', { class: 'row wrap' }, link(`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(j.company)}`, `Find people at ${j.company}`, 'btn ghost sm')));
+}
+
 function viewJob(id) {
   const j = state.jobs[id];
   if (!j) return h('div', { class: 'empty' }, 'Job not found.', h('p', {}, h('a', { href: '#jobs' }, 'Back to jobs')));
@@ -706,12 +744,14 @@ function viewJob(id) {
       before.length > 0 && h('div', { class: 'small why' }, `You have ${before.length} other application(s) at ${j.company}: ${before.slice(0, 3).map((b) => `${b.title} (${STATUS[b.status] || b.status})`).join(', ')}`),
       h('div', { class: 'row wrap' },
         h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details'),
+        h('a', { class: 'btn ghost sm wa', href: waLink(jobSummary(j)), target: '_blank', rel: 'noopener noreferrer' }, 'Share on WhatsApp'),
         j.company && h('button', { class: 'ghost sm', onclick: () => {
           if (!confirmAction(`Hide all jobs from ${j.company}? New searches will skip them. You can undo this in Settings.`)) return;
           state.settings.hiddenCompanies = [...new Set([...(state.settings.hiddenCompanies || []), j.company])];
           for (const x of jobs()) if (x.status === 'new' && hiddenReason(x, state.settings)) x.status = 'dismissed';
           save(); go('#jobs'); toast(`${j.company} hidden`);
         } }, 'Hide this company'))),
+    referralCard(j),
     j.company && h('details', { class: 'card' }, h('summary', {}, `Research ${j.company}`),
       h('ul', { class: 'list' }, researchLinks(j.company).map((r) => h('li', {}, link(r.url, r.label)))),
       h('p', { class: 'muted small' }, 'Check reviews, salaries and recent news before the interview. Use the people search to ask for a referral.')),
@@ -1048,6 +1088,7 @@ function courseCard(c, { drawList, drawCompare } = {}) {
         if (navigator.share) { try { await navigator.share({ title: c.title, text, url: c.url }); return; } catch { /* cancelled */ } }
         copyText(text, 'Course link copied');
       } }, 'Share'),
+      h('a', { class: 'btn ghost sm wa', href: waLink(shareText(c)), target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp'),
       h('button', { class: 'ghost sm', onclick: () => { toggleMap(L.hidden, c.id); redraw(); toast(L.hidden[c.id] ? 'Hidden. Use "Show courses I hid" to see it again.' : 'Shown again'); } }, L.hidden[c.id] ? 'Unhide' : 'Not for me'),
       c.custom && h('button', { class: 'ghost sm', onclick: () => { if (!confirmAction(`Remove ${c.title}?`)) return; L.custom = L.custom.filter((x) => x.id !== c.id); delete L.courses[c.id]; save(); render(); } }, 'Remove')),
     h('details', { class: 'notes' }, h('summary', { class: 'small' }, L.notes[c.id] ? 'My notes ✎' : 'My notes'), notes));
@@ -1056,7 +1097,8 @@ function courseCard(c, { drawList, drawCompare } = {}) {
 function hubPaths(gap, skills) {
   const L = state.learning;
   const ranked = arrangePaths(rankPaths(PATHS, { profileSkills: skills, gaps: gap }), { titles: state.profile?.titles || [], pinned: L.pinnedPath });
-  const progressOf = (p) => pathProgress(p, { courseStatus: L.courses, profileSkills: skills, courseById, known: Object.keys(L.known[p.id] || {}).map(Number) });
+  const byId = { ...Object.fromEntries(feedCourses().map((c) => [c.id, c])), ...courseById };
+  const progressOf = (p) => pathProgress(p, { courseStatus: L.courses, profileSkills: skills, courseById: byId, known: Object.keys(L.known[p.id] || {}).map(Number) });
   const setKnown = (p, i, on) => { L.known[p.id] = { ...(L.known[p.id] || {}) }; if (on) L.known[p.id][i] = true; else delete L.known[p.id][i]; save(); render(); };
   return [
     h('p', { class: 'muted small' }, 'Step-by-step routes to a role. Paths that fill your skill gaps come first. Steps for skills already on your CV are marked, so you can skip them.'),
@@ -1386,6 +1428,10 @@ function viewCv() {
       state.cvUploadedAt = new Date().toISOString();
       if (!state.answers.phone && state.profile.phone) state.answers.phone = state.profile.phone;
       if (state.answers.totalYears === null && state.profile.totalYears !== null) state.answers.totalYears = state.profile.totalYears;
+      const withHttps = (u) => (u && !/^https?:\/\//i.test(u) ? `https://${u}` : u);
+      if (!state.answers.linkedin && state.profile.linkedin) state.answers.linkedin = withHttps(state.profile.linkedin);
+      if (!state.answers.portfolio && (state.profile.github || state.profile.website)) state.answers.portfolio = withHttps(state.profile.github || state.profile.website);
+      if (state.answers.noticePeriodDays === null && Number.isInteger(state.profile.noticePeriodDays)) state.answers.noticePeriodDays = state.profile.noticePeriodDays;
       if (!state.settings.keywords.length) state.settings.keywords = [...state.profile.suggestedKeywords];
       rescore();
       await db.saveCv({ name: state.cvName, type: f.type, bytes });
@@ -1403,15 +1449,46 @@ function viewCv() {
         h('tr', {}, h('th', {}, 'Name'), h('td', {}, p.name || '-')),
         h('tr', {}, h('th', {}, 'Email / Phone'), h('td', {}, `${p.email || '-'} / ${p.phone || '-'}`)),
         h('tr', {}, h('th', {}, 'Experience'), h('td', {}, p.totalYears !== null ? `${p.totalYears} years` : 'Not found (add it in Settings)')),
-        h('tr', {}, h('th', {}, 'Job titles'), h('td', {}, p.titles.join(', ') || '-')))),
+        h('tr', {}, h('th', {}, 'Job titles'), h('td', {}, p.titles.join(', ') || '-')),
+        p.companies?.length > 0 && h('tr', {}, h('th', {}, 'Companies'), h('td', {}, p.companies.join(', '))),
+        p.city && h('tr', {}, h('th', {}, 'City'), h('td', {}, p.city, !(state.settings.locations || []).includes(p.city) && [' ', h('button', { class: 'ghost sm', onclick: () => { state.settings.locations = [...(state.settings.locations || []), p.city]; save(); render(); toast(`${p.city} added to your search cities`); } }, 'Search jobs here')])),
+        p.education?.length > 0 && h('tr', {}, h('th', {}, 'Education'), h('td', {}, p.education.join(', '))),
+        p.certifications?.length > 0 && h('tr', {}, h('th', {}, 'Certifications'), h('td', {}, p.certifications.join(', '))),
+        Number.isInteger(p.noticePeriodDays) && h('tr', {}, h('th', {}, 'Notice period'), h('td', {}, p.noticePeriodDays === 0 ? 'Immediate joiner' : `${p.noticePeriodDays} days`)),
+        p.languages?.length > 0 && h('tr', {}, h('th', {}, 'Languages'), h('td', {}, p.languages.join(', '))),
+        (p.linkedin || p.github) && h('tr', {}, h('th', {}, 'Links'), h('td', {}, [p.linkedin, p.github].filter(Boolean).join(' · '))))),
       h('h3', {}, 'Skills'), skillEditor(),
       h('div', { class: 'row' }, h('button', { class: 'ghost', onclick: async () => {
         const cv = await db.loadCv(); if (!cv) return toast('No CV file stored');
         const url = URL.createObjectURL(new Blob([cv.bytes], { type: cv.type || 'application/octet-stream' }));
         const a = h('a', { href: url, download: cv.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
       } }, 'Download stored CV'))),
+    p && cvHealthCard(p),
+    p && linkedinCard(p),
     p && answerBank(),
   ];
+}
+
+// CV health check: score, what is good, what to fix
+function cvHealthCard(p) {
+  const r = cvHealth(state.cvText, p);
+  const level = r.score >= 80 ? 'hi' : r.score >= 55 ? 'mid' : 'lo';
+  return h('div', { class: 'card cv-health' },
+    h('div', { class: 'bar' }, h('h3', {}, 'CV health check'), h('span', { class: `score big ${level}` }, `${r.score}/100`)),
+    h('p', { class: 'muted small' }, 'How easily recruiters and ATS filters can read your CV. Fix the red items first; each one is quick.'),
+    h('ul', { class: 'checks' }, r.checks.map((c) => h('li', { class: c.ok ? 'ok' : 'bad' }, h('span', { class: 'ck', 'aria-hidden': 'true' }, c.ok ? '✓' : '!'), c.ok ? c.good : c.fix))),
+    r.weak.length > 0 && h('details', {}, h('summary', { class: 'small' }, 'Weak phrases to rewrite'),
+      h('ul', { class: 'list' }, r.weak.map((w) => h('li', {}, h('b', {}, `${w.label} ×${w.count}`), h('span', { class: 'muted small' }, w.tip))))));
+}
+
+// LinkedIn headline and About drafts from the CV facts, ready to copy
+function linkedinCard(p) {
+  const head = h('input', { value: linkedinHeadline(p), maxlength: '220', 'aria-label': 'LinkedIn headline' });
+  const about = h('textarea', { rows: 6, 'aria-label': 'LinkedIn About' }); about.value = linkedinAbout(p);
+  return h('details', { class: 'card' }, h('summary', {}, 'LinkedIn and Naukri profile text'),
+    h('p', { class: 'muted small' }, 'Drafts built only from your CV. Edit them, then paste into your LinkedIn or Naukri profile. Recruiters search these fields.'),
+    h('label', { class: 'f' }, h('span', {}, 'Headline'), head), h('button', { class: 'ghost sm', onclick: () => copyText(head.value, 'Headline copied') }, 'Copy headline'),
+    h('label', { class: 'f' }, h('span', {}, 'About / profile summary'), about), h('button', { class: 'ghost sm', onclick: () => copyText(about.value, 'Summary copied') }, 'Copy summary'));
 }
 
 function skillEditor() {
