@@ -13,6 +13,7 @@ import { licenseStatus, upiLink, isEmail } from './core/license.js';
 import { COURSES, REVIEWED } from './data/courses.js';
 import { parseFeed, isNewCourse } from './core/feed.js';
 import { cvHealth, linkedinHeadline, linkedinAbout } from './core/cvcheck.js';
+import { workMode, experienceAsked, experienceFit, wantsImmediate, salaryRange, postedAgo, duplicateIds, similarJobs, weekReport, highlightParts } from './core/jobplus.js';
 import { primaryData, parseAuthFragment } from './core/cloud.js';
 import { googleReady, startGoogleSignIn, finishGoogleSignIn, saveSummary, loadSummary, deleteSummary } from './cloud.js';
 
@@ -49,7 +50,11 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 const link = (href, text, cls) => { const u = safeUrl(href); return u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer', class: cls }, text) : null; };
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3800); }
+function toast(msg, action) {
+  const t = $('#toast');
+  t.replaceChildren(msg, ...(action ? [' ', h('button', { class: 'toast-act', onclick: () => { t.hidden = true; action.fn(); } }, action.label)] : []));
+  t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3800);
+}
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '-');
 const DAY = 86400000;
@@ -62,7 +67,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [],
+    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [],
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '' },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
@@ -70,7 +75,7 @@ const DEFAULT_STATE = () => ({
   trialStartedAt: null, license: null, licenseEmail: '',
   learning: { ...emptyLearning(), ...hubDefaults() },
   announcement: null, announcementCheckedAt: null, dismissedAnnouncement: '', setupHidden: false, lastBackupAt: null, adminDevice: '', courseFeed: null,
-  mode: 'offline', cloud: null, cloudSynced: '', cloudRestore: null, loginPromptAt: null,
+  mode: 'offline', cloud: null, cloudSynced: '', cloudRestore: null, loginPromptAt: null, textSize: 'normal',
 });
 const STATUS = {
   new: 'Awaiting approval', shortlisted: 'Ready to apply', applied: 'Applied', interview: 'Interview', offer: 'Offer',
@@ -121,7 +126,7 @@ function start() {
   loadCourseFeed();
   $('#lock').hidden = true;
   $('#app').hidden = false;
-  if (!started) { window.addEventListener('hashchange', render); setupGlobalSearch(); started = true; }
+  if (!started) { window.addEventListener('hashchange', render); setupGlobalSearch(); setupChrome(); started = true; }
   render();
   if (authReturn) completeSignIn(); else maybeLoginPrompt();
   if (state.mode === 'online') scheduleCloudSync();
@@ -204,6 +209,8 @@ let lastHash = null;
 function applyTheme() {
   const t = state.settings.theme;
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.size = state.textSize || 'normal';
+  const tb = $('#theme-btn'); if (tb) { const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches); tb.textContent = dark ? '☀' : '☾'; tb.title = dark ? 'Switch to light theme' : 'Switch to dark theme'; tb.setAttribute('aria-label', tb.title); }
 }
 function render() {
   applyTheme();
@@ -250,6 +257,29 @@ async function refreshAnnouncement() {
     save();
     if (route().name === 'home') render();
   } catch { /* offline: keep the last one */ }
+}
+
+// Home: the best new matches to look at today
+function topMatchesCard() {
+  const top = jobs().filter((j) => j.status === 'new').sort((a, b) => (b.score || 0) - (a.score || 0) || Date.parse(b.foundAt || 0) - Date.parse(a.foundAt || 0)).slice(0, 3);
+  if (!top.length) return null;
+  return h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, "Today's top matches"), h('a', { href: '#jobs/new' }, 'See all →')),
+    h('ul', { class: 'list' }, top.map((j) => h('li', {}, companyLogo(j.company, 'sm'), h('div', { class: 'grow' }, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title), h('div', { class: 'meta' }, [j.company, j.location].filter(Boolean).join(' · '))),
+      h('span', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}` }, `${j.score}%`),
+      h('button', { class: 'sm', onclick: () => { setStatus(j, 'shortlisted'); toast(`Approved: ${j.title}`); render(); } }, 'Approve')))));
+}
+
+// Home: this week compared with last week
+function weekCard() {
+  const r = weekReport(jobs());
+  if (!r.some((x) => x.now || x.before)) return null;
+  const label = { foundAt: 'Jobs found', appliedAt: 'Applied', interviewAt: 'Interviews' };
+  return h('div', { class: 'card' }, h('h3', {}, 'This week vs last week'),
+    h('div', { class: 'week-report' }, r.map((x) => {
+      const d = x.now - x.before;
+      return h('div', { class: 'wr' }, h('div', { class: 'stat-v' }, String(x.now)), h('div', { class: 'stat-l' }, label[x.field]),
+        h('div', { class: `wr-d ${d > 0 ? 'up' : d < 0 ? 'down' : ''}` }, d === 0 ? 'same as last week' : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} vs last week`));
+    })));
 }
 
 function setupCard() {
@@ -394,8 +424,12 @@ function viewHome() {
         h('span', { class: `tag ${r.kind}` }, r.kind === 'follow_up' ? 'Follow up' : r.kind === 'interview' ? 'Interview' : 'Reminder'),
         h('a', { href: `#job/${encodeURIComponent(r.jobId)}` }, r.text),
         r.kind === 'follow_up' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].followedUpAt = new Date().toISOString(); save(); render(); } }, 'Done'),
-        r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].reminderDone = true; save(); render(); } }, 'Done'))))
+        r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].reminderDone = true; save(); render(); } }, 'Done'),
+        r.kind === 'custom' && h('button', { class: 'ghost sm', onclick: () => { state.jobs[r.jobId].remindAt = new Date(Date.now() + 864e5).toISOString(); save(); render(); toast('Snoozed until tomorrow'); } }, 'Snooze 1 day'))))
         : h('div', { class: 'muted' }, 'Nothing due. Follow-up reminders appear automatically after an application gets no reply.')),
+    topMatchesCard(),
+    weekCard(),
+    installCard(),
     setupCard(),
     strengthCard(),
     backupReminder(),
@@ -496,8 +530,10 @@ function viewJobs(filter) {
   const inTab = all.filter(match);
   const list = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter);
   const listBox = h('div', {});
+  jobsUi.dups = duplicateIds(all.filter((j) => !['dismissed', 'rejected'].includes(j.status)));
   const drawList = () => {
-    const shown = sortJobs(searchJobs(inTab, jobsUi.q), jobsUi.sort, filter).filter((j) => !jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source);
+    let shown = searchJobs(inTab, jobsUi.q).filter((j) => (!jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source) && (!jobsUi.starred || j.starred) && (!jobsUi.withSalary || salaryRange(j.salary)));
+    shown = jobsUi.sort === 'salary' ? [...shown].sort((a, b) => (salaryRange(b.salary)?.max || 0) - (salaryRange(a.salary)?.max || 0)) : sortJobs(shown, jobsUi.sort, filter);
     listBox.replaceChildren(...(shown.length ? shown.map(jobCard) : [h('div', { class: 'empty' }, jobsUi.q ? 'No jobs match your search.' : all.length ? 'Nothing here.' : 'No jobs yet. Press "Search jobs" or add one manually below.')]));
   };
   drawList();
@@ -517,6 +553,12 @@ function viewJobs(filter) {
       ? `Auto-approve is on: jobs move to "Ready to apply" after ${delayText(s.autoApproveDelaySec)} unless you dismiss them.`
       : 'Approve the jobs you want; they move to "Ready to apply".'),
     filter === 'new' && list.length > 1 && !jobsUi.q && h('button', { class: 'ghost', onclick: () => { for (const j of list) { j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'user'; } save(); render(); } }, 'Approve all'),
+    filter === 'new' && inTab.filter((j) => j.score < 40).length > 1 && h('button', { class: 'ghost', onclick: () => {
+      const low = inTab.filter((j) => j.score < 40);
+      if (!confirmAction(`Dismiss ${low.length} job(s) with a match below 40%?`)) return;
+      const prev = low.map((j) => [j, j.status]); for (const j of low) j.status = 'dismissed';
+      save(); render(); toast(`${low.length} low-match job(s) dismissed`, { label: 'Undo', fn: () => { for (const [j, st] of prev) j.status = st; save(); render(); } });
+    } }, 'Dismiss matches below 40%'),
     filter === 'shortlisted' && h('div', { class: 'muted small' }, `Applied today: ${appliedOn(all)}/${s.dailyGoal}. Open each listing, apply on the site, then press "Mark applied".`),
     filter === 'applied' && inTab.some((j) => noReply(j, 30)) && h('button', { class: 'ghost', onclick: () => {
       const old = inTab.filter((j) => noReply(j, 30));
@@ -533,7 +575,10 @@ function viewJobs(filter) {
     } }, 'Dismiss jobs older than 30 days'),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
       h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t))),
-      h('select', { 'aria-label': 'Job source', onchange: (e) => { jobsUi.source = e.target.value; drawList(); } }, ['all', ...JOB_SOURCES, 'Manual', 'Other'].map((v) => h('option', { value: v, selected: (jobsUi.source || 'all') === v }, v === 'all' ? 'All sources' : v)))),
+      h('select', { 'aria-label': 'Job source', onchange: (e) => { jobsUi.source = e.target.value; drawList(); } }, ['all', ...JOB_SOURCES, 'Manual', 'Other'].map((v) => h('option', { value: v, selected: (jobsUi.source || 'all') === v }, v === 'all' ? 'All sources' : v))),
+      h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.starred, onchange: (e) => { jobsUi.starred = e.target.checked; drawList(); } }), ' ★ Starred only'),
+      h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.withSalary, onchange: (e) => { jobsUi.withSalary = e.target.checked; drawList(); } }), ' Shows salary')),
+    inTab.length > 0 && h('div', { class: 'help kbd-help' }, 'Keyboard: J/K move · A approve · D dismiss · S star · Enter open'),
     listBox,
     portalSearchCard(),
     manualAddCard(),
@@ -594,19 +639,31 @@ function companyLogo(name = '', size = '') {
 function jobCard(j) {
   const cls = j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo';
   const act = (label, fn, c = '') => h('button', { class: c, onclick: (e) => { e.stopPropagation(); fn(); render(); } }, label);
+  const undoable = (status, label) => () => { const prev = { status: j.status, shortlistedAt: j.shortlistedAt, approvedBy: j.approvedBy }; setStatus(j, status); toast(`${label}: ${j.title}`, { label: 'Undo', fn: () => { Object.assign(j, prev); save(); render(); } }); };
   const actions = {
-    new: [act('Approve', () => setStatus(j, 'shortlisted')), act('Dismiss', () => setStatus(j, 'dismissed'), 'danger')],
+    new: [act('Approve', undoable('shortlisted', 'Approved')), act('Dismiss', undoable('dismissed', 'Dismissed'), 'danger')],
     low_match: [act('Approve anyway', () => setStatus(j, 'shortlisted'), 'ghost')],
     shortlisted: [link(j.url, 'Open listing', 'btn ghost'), act('Mark applied', () => setStatus(j, 'applied'))],
     applied: [act('Got interview', () => go(`#job/${encodeURIComponent(j.id)}`), 'ghost')],
   }[j.status] || [];
-  const card = h('div', { class: 'card job' },
+  const mode = workMode(j);
+  const fit = experienceFit(experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const age = postedAgo(j);
+  const dream = isDream(j.company);
+  const card = h('div', { class: `card job${dream ? ' dream' : ''}${j.starred ? ' starred' : ''}`, tabindex: '0', 'data-id': j.id },
+    h('button', { class: `star${j.starred ? ' on' : ''}`, title: j.starred ? 'Remove star' : 'Star this job', 'aria-label': j.starred ? 'Remove star' : 'Star this job', 'aria-pressed': String(!!j.starred), onclick: (e) => { e.stopPropagation(); j.starred = !j.starred; save(); render(); } }, j.starred ? '★' : '☆'),
     companyLogo(j.company),
     h('div', { class: 'job-main' },
       h('h3', {}, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title)),
       h('div', { class: 'company' }, j.company),
       h('div', { class: 'meta' }, [j.location, j.salary, j.postedAt && `Posted ${j.postedAt}`, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')),
-      h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'Match with your CV' }, `${j.score}% match`), j.status === 'new' && h('span', { class: 'tag new' }, 'New')),
+      h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'Match with your CV' }, `${j.score}% match`), j.status === 'new' && h('span', { class: 'tag new' }, 'New'),
+        age === 0 && h('span', { class: 'chip fresh' }, 'Today'),
+        dream && h('span', { class: 'chip dream' }, '♥ Dream company'),
+        mode && h('span', { class: 'chip' }, mode),
+        fit && fit.level !== 'fit' && h('span', { class: 'chip warn', title: fit.text }, fit.level === 'under' ? 'Needs more experience' : 'You may be senior'),
+        wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
+        jobsUi.dups?.has(j.id) && h('span', { class: 'chip warn', title: 'Same title and company as another job in your list' }, 'Duplicate')),
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
       noReply(j) > 0 && h('span', { class: 'chip warn' }, `No reply in ${noReply(j)} days`),
@@ -614,6 +671,17 @@ function jobCard(j) {
       staleDays(j) > 0 && h('span', { class: 'chip warn', title: 'Old listings are often closed. Check before applying.' }, `Found ${staleDays(j)} days ago`),
       !['new', 'shortlisted'].includes(j.status) && h('div', { class: 'meta' }, STATUS[j.status] || j.status)),
     h('div', { class: 'btns' }, actions));
+  card.addEventListener('keydown', (e) => {
+    if (e.target !== card || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const move = (d) => { const all = [...document.querySelectorAll('.card.job[tabindex]')]; const i = all.indexOf(card); all[i + d]?.focus(); };
+    if (k === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (k === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (k === 'enter' || k === 'o') go(`#job/${encodeURIComponent(j.id)}`);
+    else if (k === 's') { j.starred = !j.starred; save(); render(); }
+    else if (k === 'a' && j.status === 'new') { undoable('shortlisted', 'Approved')(); render(); }
+    else if (k === 'd' && j.status === 'new') { undoable('dismissed', 'Dismissed')(); render(); }
+  });
   if (j.status === 'new') enableSwipe(card, () => { setStatus(j, 'shortlisted'); toast(`Approved: ${j.title}`); render(); }, () => { setStatus(j, 'dismissed'); toast(`Dismissed: ${j.title}`); render(); });
   return card;
 }
@@ -680,6 +748,7 @@ function manualAddCard() {
 }
 
 // ---------- Job detail ----------
+const isDream = (company) => !!company && (state.settings.dreamCompanies || []).some((d) => d && String(company).toLowerCase().includes(d.toLowerCase()));
 const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(String(text).slice(0, 1500))}`;
 const REFERRAL = { ask: 'To ask', asked: 'Asked', referred: 'Referred', declined: 'Declined', none: 'No reply' };
 
@@ -715,7 +784,10 @@ function viewJob(id) {
   const remindNote = h('input', { placeholder: 'Reminder note (optional)', value: j.reminderNote || '', 'aria-label': 'Reminder note', oninput: (e) => { j.reminderNote = e.target.value.slice(0, 200); save(); } });
   const notes = h('textarea', { rows: 3, placeholder: 'Notes (recruiter name, salary discussed, next steps…)', 'aria-label': 'Notes', oninput: (e) => { j.notes = e.target.value.slice(0, 4000); save(); } });
   notes.value = j.notes || '';
-  const desc = h('div', { class: 'desc' }); desc.textContent = j.description || 'No description available.';
+  const desc = h('div', { class: 'desc' }, highlightParts(j.description || 'No description available.', state.profile?.skills || []).map((x) => (x.hit ? h('mark', {}, x.text) : x.text)));
+  const fitJ = experienceFit(experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const sal = salaryRange(j.salary);
+  const sim = similarJobs(j, jobs());
   const before = companyHistory(jobs(), j);
   const ats = state.cvText && j.description ? atsKeywords(j.description, state.cvText) : [];
   const addToCalendar = (kind) => {
@@ -741,6 +813,10 @@ function viewJob(id) {
         ['shortlisted', 'new'].includes(j.status) && h('button', { onclick: () => { setStatus(j, 'applied'); render(); } }, 'Mark applied'),
         j.status === 'applied' && !j.followedUpAt && h('button', { class: 'ghost', onclick: () => { j.followedUpAt = new Date().toISOString(); save(); render(); } }, 'Followed up')),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.followedUpAt ? ` · followed up ${fmtDay(j.followedUpAt)}` : ''}`),
+      h('div', { class: 'chips' }, workMode(j) && h('span', { class: 'chip' }, workMode(j)), fitJ && h('span', { class: `chip ${fitJ.level === 'fit' ? 'ok' : 'warn'}` }, fitJ.text),
+        wantsImmediate(j) && h('span', { class: 'chip' }, 'Wants an immediate joiner'),
+        sal && h('span', { class: 'chip' }, `≈ ${lakh(sal.min)}${sal.max !== sal.min ? ` – ${lakh(sal.max)}` : ''}`),
+        sal && Number(state.answers.expectedCtc) > 0 && h('span', { class: `chip ${sal.max >= Number(state.answers.expectedCtc) ? 'ok' : 'warn'}` }, sal.max >= Number(state.answers.expectedCtc) ? 'Meets your expected CTC' : 'Below your expected CTC')),
       before.length > 0 && h('div', { class: 'small why' }, `You have ${before.length} other application(s) at ${j.company}: ${before.slice(0, 3).map((b) => `${b.title} (${STATUS[b.status] || b.status})`).join(', ')}`),
       h('div', { class: 'row wrap' },
         h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details'),
@@ -752,6 +828,11 @@ function viewJob(id) {
           save(); go('#jobs'); toast(`${j.company} hidden`);
         } }, 'Hide this company'))),
     referralCard(j),
+    ['shortlisted', 'applied', 'interview'].includes(j.status) && h('div', { class: 'card prep-card' }, h('div', { class: 'bar' }, h('h3', {}, 'Prepare for this interview'),
+      h('button', { onclick: () => { hub.tab = 'interview'; hub.iq = (j.matched || [])[0] || ''; go('#hub'); } }, 'Open interview prep')),
+      h('p', { class: 'muted small' }, `Practise questions for ${[...(j.matched || []), ...(j.missing || [])].slice(0, 5).join(', ') || 'this role'} in the Skill Hub, with a timed mock interview.`)),
+    sim.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Similar jobs in your list'),
+      h('ul', { class: 'list' }, sim.map((x) => h('li', {}, companyLogo(x.company, 'sm'), h('a', { href: `#job/${encodeURIComponent(x.id)}` }, x.title), h('span', { class: 'muted small' }, `${x.company || ''} · ${x.score}%`))))),
     j.company && h('details', { class: 'card' }, h('summary', {}, `Research ${j.company}`),
       h('ul', { class: 'list' }, researchLinks(j.company).map((r) => h('li', {}, link(r.url, r.label)))),
       h('p', { class: 'muted small' }, 'Check reviews, salaries and recent news before the interview. Use the people search to ask for a referral.')),
@@ -946,6 +1027,21 @@ function setCourseStatus(c, status) {
 
 const toggleMap = (map, id) => { if (map[id]) delete map[id]; else map[id] = true; };
 
+// One short free course a day, chosen for your gaps and rotating daily
+function quickPickCard(ranked, gap) {
+  const L = state.learning;
+  const pool = ranked.filter((c) => c.cost === 'free' && (c.hours || 99) <= 3 && !L.hidden[c.id] && L.courses[c.id]?.status !== 'done');
+  if (!pool.length) return null;
+  const gapSet = new Set(gap.map((g) => g.skill));
+  const best = pool.filter((c) => c.skills.some((x) => gapSet.has(x)));
+  const list = best.length ? best : pool;
+  const day = Math.floor(Date.now() / 864e5);
+  const c = list[day % list.length];
+  return h('div', { class: 'card quick-pick' }, h('div', { class: 'bar' }, h('h3', {}, "Today's quick course"), h('span', { class: 'tag free' }, 'Free')),
+    h('div', {}, link(c.url, c.title), h('span', { class: 'muted small' }, ` · ${c.provider}${c.hours ? ` · ~${c.hours} h` : ''}`)),
+    h('p', { class: 'muted small' }, `A short one for today${c.skills.some((x) => gapSet.has(x)) ? `, picked for your gap in ${c.skills.find((x) => gapSet.has(x))}` : ''}. A new pick every day.`));
+}
+
 function hubCourses(gap, skills) {
   const L = state.learning;
   const all = allCourses();
@@ -1007,7 +1103,12 @@ function hubCourses(gap, skills) {
         h('div', { class: 'gap-bar' }, h('div', { class: 'gap-fill', 'data-w': Math.round((g.count / max) * 100) })),
         h('div', { class: 'gap-n' }, `${g.count} job${g.count === 1 ? '' : 's'} · ${g.share}%`))),
       h('p', { class: 'muted small' }, 'If you already have one of these skills, add it to your CV and to the Skills list on the CV tab; scores update instantly.')),
+    quickPickCard(ranked, gap),
     h('div', { class: 'card hub-filters' },
+      h('div', { class: 'chips quick' }, [
+        ['हिंदी में', () => { hub.lang = 'hi'; }], ['Free only', () => { hub.cost = 'free'; }], ['With certificate', () => { hub.credentialOnly = true; }],
+        ['AI courses', () => { hub.skill = 'Generative AI'; }], ['Short (under 5 h)', () => { hub.duration = 'short'; }], ['Clear filters', () => { Object.assign(hub, { lang: 'all', cost: 'all', credentialOnly: false, skill: 'all', duration: 'all', query: '' }); }],
+      ].map(([label, fn]) => h('button', { class: 'pick', onclick: () => { fn(); keepHubPrefs(); render(); } }, label))),
       search,
       h('div', { class: 'row wrap' }, seg('cost', [['all', 'All'], ['free', 'Free'], ['paid', 'Paid']]),
         sel('level', 'Level', [['all', 'Any level'], ['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']]),
@@ -1512,7 +1613,7 @@ function rescore() {
 // ---------- Settings ----------
 function viewSettings() {
   const s = structuredClone(state.settings);
-  s.hiddenCompanies ||= []; s.excludeWords ||= [];
+  s.hiddenCompanies ||= []; s.excludeWords ||= []; s.dreamCompanies ||= [];
   const k = { ...state.keys };
   const a = { ...state.answers };
   const listEditor = (key, placeholder, popular) => {
@@ -1565,6 +1666,7 @@ function viewSettings() {
         h('p', { class: 'help' }, 'Jobs from these companies (for example your current employer), or with these words in the title, are skipped when searching.'),
         h('label', { class: 'f' }, h('span', {}, 'Hidden companies')), listEditor('hiddenCompanies', 'Add a company to hide'),
         h('label', { class: 'f' }, h('span', {}, 'Skip titles with these words')), listEditor('excludeWords', 'e.g. Intern, Sales, Trainee', ['Intern', 'Trainee', 'Sales', 'Fresher', 'Unpaid'])),
+      h('label', { class: 'f' }, h('span', {}, '♥ Dream companies (their jobs are highlighted)')), listEditor('dreamCompanies', 'Add a company you would love to join'),
       h('div', { class: 'grid2' },
         h('label', { class: 'f' }, h('span', {}, 'Posted within'), h('select', { onchange: (e) => { s.datePosted = e.target.value; } },
           [['day', 'Past 24 hours'], ['week', 'Past week'], ['month', 'Past month']].map(([v, t]) => h('option', { value: v, selected: s.datePosted === v }, t)))),
@@ -1588,7 +1690,9 @@ function viewSettings() {
       srcBox('adzuna'), h('div', { class: 'grid2' }, txt(k, 'adzunaId', 'Adzuna App ID', { autocomplete: 'off' }), txt(k, 'adzunaKey', 'Adzuna App Key', { type: 'password', autocomplete: 'off' }))),
     h('div', { class: 'card' }, h('h3', {}, 'Appearance'),
       h('label', { class: 'f' }, h('span', {}, 'Theme'), h('select', { 'aria-label': 'Theme', onchange: (e) => { s.theme = e.target.value; state.settings.theme = e.target.value; save(); applyTheme(); } },
-        [['system', 'Same as my phone or computer'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: (s.theme || 'system') === v }, t))))),
+        [['system', 'Same as my phone or computer'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => h('option', { value: v, selected: (s.theme || 'system') === v }, t)))),
+      h('label', { class: 'f' }, h('span', {}, 'Text size'), h('select', { 'aria-label': 'Text size', onchange: (e) => { state.textSize = e.target.value; save(); applyTheme(); } },
+        [['normal', 'Normal'], ['large', 'Large'], ['xl', 'Extra large']].map(([v, t]) => h('option', { value: v, selected: (state.textSize || 'normal') === v }, t))))),
     h('div', { class: 'card' }, h('h3', {}, 'Details for cover letters'),
       h('div', { class: 'grid2' }, txt(a, 'phone', 'Mobile number', { type: 'tel' }), num(a, 'totalYears', 'Total experience (years)', null, { min: 0, max: 60, step: 'any' }),
         num(a, 'noticePeriodDays', 'Notice period (days)', null, { min: 0, max: 365 }))),
@@ -1796,6 +1900,29 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   // A tapped notification asks the open app to show the right page (only in-app hashes are accepted)
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open' && /^#[a-z/]+$/.test(e.data.hash)) location.hash = e.data.hash; });
+}
+
+// ---------- Install the app, invite friends, quick theme switch, back to top ----------
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (state && started) render(); });
+window.addEventListener('appinstalled', () => { installEvent = null; toast('Job Autopilot is installed. Open it from your home screen.'); });
+function installCard() {
+  const invite = `I am using Job Autopilot to find and track jobs that match my CV. Free to try, and the CV stays on your phone: ${location.origin}/`;
+  return h('div', { class: 'card share-card' }, h('div', { class: 'row wrap' },
+    installEvent && h('button', { onclick: async () => { installEvent.prompt(); await installEvent.userChoice.catch(() => {}); installEvent = null; render(); } }, 'Install app on this device'),
+    h('a', { class: 'btn ghost wa', href: waLink(invite), target: '_blank', rel: 'noopener noreferrer' }, 'Invite friends on WhatsApp'),
+    h('span', { class: 'muted small' }, 'Know someone looking for a job? Share the app with them.')));
+}
+function setupChrome() {
+  const tb = $('#theme-btn');
+  if (tb) tb.addEventListener('click', () => {
+    const t = state.settings.theme;
+    const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    state.settings.theme = dark ? 'light' : 'dark'; save(); applyTheme();
+  });
+  const top = h('button', { class: 'to-top', 'aria-label': 'Back to top', title: 'Back to top', hidden: true, onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, '↑');
+  document.body.append(top);
+  window.addEventListener('scroll', () => { top.hidden = window.scrollY < 900; }, { passive: true });
 }
 
 // ---------- Online / offline mode and Google sign-in ----------

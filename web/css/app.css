@@ -563,3 +563,40 @@ button.signin { padding: 5px 14px; font-size: 13px; }
 .checks li.ok .ck { background: var(--ok-soft); color: var(--ok); }
 .checks li.bad .ck { background: #fdeceb; color: var(--bad); }
 .checks li.ok { color: var(--muted); }
+
+/* Batch: stars, dream companies, chips, toast action, theme button, back to top, text size, home cards */
+.card.job { position: relative; }
+.star { position: absolute; top: 10px; right: 10px; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; padding: 2px 6px; border-radius: 6px; z-index: 1; }
+.star.on { color: #e7a400; }
+.star:hover:not(:disabled) { background: var(--chip); filter: none; }
+.card.job .btns { margin-top: 26px; }
+@media (max-width: 640px) { .card.job .btns { margin-top: 0; } .card.job .job-main { padding-right: 26px; } }
+.card.job.dream { border-color: color-mix(in srgb, var(--hot) 45%, var(--line)); }
+.chip.dream { background: var(--hot-soft); color: var(--hot); border-color: transparent; font-weight: 600; }
+.chip.fresh { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.chip.ok { color: var(--ok); }
+.chip.warn { color: var(--warn); }
+.card.job:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kbd-help { display: none; }
+@media (pointer: fine) { .kbd-help { display: block; } }
+.toast { display: flex; align-items: center; gap: 10px; }
+.toast-act { background: transparent; color: #8fb4ff; padding: 2px 8px; font-weight: 700; }
+html[data-theme="dark"] .toast-act { color: var(--accent-ink); }
+.icon-btn { background: transparent; color: var(--muted); border: 1px solid var(--line); width: 32px; height: 32px; padding: 0; border-radius: 50%; font-size: 15px; display: grid; place-items: center; }
+.icon-btn:hover:not(:disabled) { color: var(--text); background: var(--chip); filter: none; }
+.to-top { position: fixed; right: 16px; bottom: 84px; z-index: 20; width: 42px; height: 42px; padding: 0; border-radius: 50%; font-size: 20px; box-shadow: var(--shadow-lg); }
+@media (min-width: 1024px) { .to-top { bottom: 24px; } }
+html[data-size="large"] body { font-size: 17px; }
+html[data-size="xl"] body { font-size: 19px; }
+html[data-size="large"] .meta, html[data-size="large"] .small { font-size: 15px; }
+html[data-size="xl"] .meta, html[data-size="xl"] .small { font-size: 16px; }
+.list li .grow { flex: 1 1 160px; min-width: 0; }
+.week-report { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.wr-d { font-size: 12px; color: var(--muted); }
+.wr-d.up { color: var(--ok); } .wr-d.down { color: var(--warn); }
+.share-card { background: var(--accent-soft); border-color: transparent; }
+.chips.quick { margin-bottom: 10px; gap: 6px; }
+.desc mark { background: color-mix(in srgb, var(--ok) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+.prep-card { border-left: 4px solid var(--hot); }
+.btn.sm { padding: 3px 12px; font-size: 13px; }
+.quick-pick { border-left: 4px solid var(--ok); }

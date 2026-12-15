@@ -9,6 +9,9 @@ export const MESSAGE_KINDS = {
   thankYou: 'Thank-you after the interview',
   referral: 'Referral request (LinkedIn)',
   withdraw: 'Withdraw application',
+  recruiter: 'Message to a recruiter (LinkedIn or Naukri)',
+  negotiate: 'Salary negotiation reply',
+  accept: 'Accept the offer',
 };
 
 // kind: one of MESSAGE_KINDS. contact: optional name of the recruiter or employee.
@@ -34,6 +37,18 @@ export function draftMessage(kind, job, profile = {}, { contact = '' } = {}) {
     case 'withdraw': return {
       subject: `Withdrawing my application: ${job.title || 'application'}`,
       body: `${hi}\n\nThank you for considering me for the ${role}. I would like to withdraw my application, as I have accepted another opportunity. I appreciate your time and hope our paths cross again.${sign}`,
+    };
+    case 'recruiter': return {
+      subject: `${job.title || 'Role'}${job.company ? ` at ${job.company}` : ''}: interested`,
+      body: `${hi} I came across the ${role} and would like to be considered.${profile.totalYears ? ` I have ${profile.totalYears} years of experience` : ''}${skills ? `${profile.totalYears ? ' with' : ' I work with'} ${skills}` : ''}. Could we have a quick call this week? I can share my CV right away.${me ? `\n\nThanks,\n${me}` : '\n\nThanks'}`,
+    };
+    case 'negotiate': return {
+      subject: `Offer for ${job.title || 'the role'}: compensation`,
+      body: `${hi}\n\nThank you for the offer for the ${role}. I am excited about the role and the team.\n\nBased on my experience${skills ? ` with ${skills}` : ''} and the scope of the role, I was hoping for a fixed pay closer to [your number]. Is there flexibility on the fixed component, or on a joining bonus?\n\nI am keen to make this work and can confirm quickly once we agree.${sign}`,
+    };
+    case 'accept': return {
+      subject: `Offer acceptance: ${job.title || 'role'}`,
+      body: `${hi}\n\nThank you for the offer for the ${role}. I am happy to accept it${job.offer?.joinBy ? ` and will join on ${new Date(job.offer.joinBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}. Please let me know the next steps and the documents you need.\n\nLooking forward to working with the team.${sign}`,
     };
     default: throw new Error('Unknown message type');
   }

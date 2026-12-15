@@ -1,7 +1,7 @@
 // Job tracker helpers: search, sorting, CSV export, company history and the getting-started checklist.
 // Pure functions (no DOM), tested in Node.
 
-export const JOB_SORTS = { score: 'Best match', newest: 'Newest first', oldest: 'Oldest first', company: 'Company A to Z' };
+export const JOB_SORTS = { score: 'Best match', newest: 'Newest first', oldest: 'Oldest first', company: 'Company A to Z', salary: 'Highest salary' };
 
 export function searchJobs(list, query) {
   const q = String(query || '').trim().toLowerCase();
