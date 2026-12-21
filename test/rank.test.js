@@ -155,3 +155,39 @@ test('company profile: Wikipedia and Wikidata, wrong matches refused, cached', a
   const nothing = C1.makeCompanyHandler({ fetchFn: async (url) => new Response(JSON.stringify(/list=search/.test(url) ? { query: { search: [{ title: 'Moon' }] } } : { title: 'Moon', description: 'Natural satellite' })) });
   assert.deepStrictEqual(await (await nothing(new Request('https://x.in/api/company?name=Tiny%20Startup'))).json(), { found: false, profile: null });
 });
+
+test('same job on several portals is recognised', async () => {
+  const { crossKey } = await R();
+  const a = crossKey({ title: 'Senior Dot Net Developer', company: 'Acme Technologies Pvt Ltd', location: 'Gurgaon, Haryana' });
+  assert.strictEqual(a, crossKey({ title: 'Sr. .NET Developer (Urgent)', company: 'Acme Technologies', location: 'Gurugram' }));
+  assert.notStrictEqual(a, crossKey({ title: 'Senior Dot Net Developer', company: 'Acme', location: 'Pune' }), 'another city is another job');
+  assert.notStrictEqual(a, crossKey({ title: 'Java Developer', company: 'Acme', location: 'Gurugram' }));
+  assert.strictEqual(crossKey({ title: 'Dev', company: '' }), '');
+});
+
+test("big companies' career sites: Amazon and Workday, a failing company is skipped", async () => {
+  const W = await J();
+  const fetchFn = async (url) => {
+    url = String(url);
+    if (url.startsWith('https://www.amazon.jobs/en/search.json')) return new Response(JSON.stringify({ jobs: [
+      { id_icims: '2901234', title: 'Software Dev Engineer II, .NET', company_name: 'Amazon Development Centre (India)', normalized_location: 'Hyderabad, Telangana, IND', country_code: 'IND', posted_date: 'December 19, 2026', job_path: '/en/jobs/2901234/sde-ii', description_short: 'Build services in C#.' },
+      { id_icims: '2901235', title: '.NET Engineer', normalized_location: 'Seattle, WA, USA', country_code: 'USA', job_path: '/en/jobs/2901235/x' },
+    ] }));
+    if (url.includes('nvidia.wd5')) return new Response(JSON.stringify({ total: 2, jobPostings: [
+      { title: 'Senior .NET Developer', externalPath: '/job/India-Bengaluru/Senior-NET-Developer_JR1999', locationsText: 'India, Bengaluru', postedOn: 'Posted 2 Days Ago', bulletFields: ['JR1999'] },
+      { title: 'Senior .NET Developer', externalPath: '/job/US/x_JR2000', locationsText: 'US, CA, Santa Clara', bulletFields: ['JR2000'] },
+    ] }));
+    return new Response('nope', { status: 500 });
+  };
+  const handle = W.makeJobsHandler({ cache: fakeCache(), fetchFn });
+  const r = await handle(new Request('https://jobs.privacy360.online/api/jobs?source=bigco&q=.NET Developer&l=Noida, Bengaluru'));
+  assert.strictEqual(r.status, 200);
+  const { jobs } = await r.json();
+  assert.deepStrictEqual(jobs.map((j) => [j.sourceId, j.company, j.publisher]).sort(), [
+    ['amazon:2901234', 'Amazon Development Centre (India)', 'Company site'],
+    ['workday:nvidia:JR1999', 'NVIDIA', 'Company site'],
+  ]);
+  assert.strictEqual(jobs.find((j) => j.company === 'NVIDIA').url, 'https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/India-Bengaluru/Senior-NET-Developer_JR1999');
+  const down = W.makeJobsHandler({ fetchFn: async () => new Response('', { status: 503 }) });
+  assert.strictEqual((await down(new Request('https://x.in/api/jobs?source=bigco&q=.NET Developer&l=Noida'))).status, 502);
+});

@@ -35,7 +35,7 @@ import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLin
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
-import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph } from './core/rank.js';
+import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
 import { AI_PROVIDERS, aiReady, askAI } from './core/ai.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
@@ -72,7 +72,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { linkedin: true, naukri: true, remotive: true, greenhouse: true, lever: true, jooble: true, careerjet: true, jsearch: true, adzuna: false }, boards: [], preferKinds: ['product'], applyMinScore: 70, companyKinds: {}, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
+    sources: { linkedin: true, naukri: true, bigco: true, remotive: true, greenhouse: true, lever: true, jooble: true, careerjet: true, jsearch: true, adzuna: false }, boards: [], preferKinds: ['product'], applyMinScore: 70, companyKinds: {}, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '', joobleKey: '', careerjetAffid: '' },
   prep: { history: [] },
@@ -98,6 +98,8 @@ const keywords = () => (state.settings.keywords.length ? state.settings.keywords
 
 function mergeState(loaded) {
   const d = DEFAULT_STATE();
+  // Every job found is shown for the user to decide; jobs once hidden as "Low match" come back to Awaiting approval
+  for (const j of Object.values(loaded?.jobs || {})) if (j.status === 'low_match') j.status = 'new';
   return { ...d, ...loaded, settings: { ...d.settings, ...loaded?.settings, sources: { ...d.settings.sources, ...loaded?.settings?.sources } }, keys: { ...d.keys, ...loaded?.keys }, answers: { ...d.answers, ...loaded?.answers }, learning: { ...d.learning, ...loaded?.learning } };
 }
 
@@ -152,11 +154,16 @@ function tick() {
 function autoApprove() {
   const s = state.settings;
   if (s.approveMode !== 'auto') return;
+  // Auto-approve only jobs at or above the apply score, best first, at most the daily goal per day
+  const today = new Date().toDateString();
+  const doneToday = jobs().filter((j) => j.approvedBy === 'auto' && j.shortlistedAt && new Date(j.shortlistedAt).toDateString() === today).length;
+  let room = Math.max(0, (s.dailyGoal || 10) - doneToday);
   let n = 0;
-  for (const j of jobs()) {
-    if (j.status === 'new' && !j.archived && (j.score || 0) >= (s.applyMinScore ?? 70) && Date.now() - Date.parse(j.foundAt) >= s.autoApproveDelaySec * 1000) {
-      j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'auto'; n++;
-    }
+  const due = jobs().filter((j) => j.status === 'new' && !j.archived && (j.score || 0) >= (s.applyMinScore ?? 70) && Date.now() - Date.parse(j.foundAt) >= s.autoApproveDelaySec * 1000)
+    .sort((a, b) => (b.score || 0) - (a.score || 0));
+  for (const j of due) {
+    if (room-- <= 0) break;
+    j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'auto'; n++;
   }
   if (n) { save(); if (['jobs', 'home'].includes(route().name)) render(); }
 }
@@ -223,7 +230,7 @@ function route() {
 }
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 // Context for views that live in their own files (state is read live, it is replaced on unlock)
-const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
+const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
 let viewPrepFn = null;
 const viewPrep = (arg) => (viewPrepFn ||= makePrepView(viewCtx))(arg);
 
@@ -534,6 +541,8 @@ async function runSearch({ auto = false } = {}) {
   const known = new Map(jobs().map((j) => [j.key, j]));
   // A job already in the tracker (found, applied, dismissed or archived) is never added again
   const knownIds = new Set(jobs().map((j) => j.sourceId).filter(Boolean));
+  // Same job on another portal: remembered on the existing job ("Also on …") instead of added twice
+  const cross = new Map(jobs().map((j) => [crossKey(j), j]).filter(([k]) => k));
   try {
     outer: for (const [, p] of providers) {
       for (const keyword of kws) {
@@ -544,13 +553,22 @@ async function runSearch({ auto = false } = {}) {
             found += list.length;
             for (const r of list) {
               const key = jobKey(r);
-              if (known.has(key) || (r.sourceId && knownIds.has(r.sourceId)) || hiddenReason(r, s)) continue;
+              if ((r.sourceId && knownIds.has(r.sourceId)) || hiddenReason(r, s)) continue;
+              const twin = known.get(key) || cross.get(crossKey(r));
+              if (twin) {
+                if (r.sourceId) knownIds.add(r.sourceId);
+                if (jobSource(r) !== jobSource(twin) && r.url && !(twin.alsoOn || []).some((x) => x.source === jobSource(r))) {
+                  (twin.alsoOn ||= []).push({ source: jobSource(r), url: r.url, sourceId: r.sourceId || '' });
+                  if (!twin.salary && r.salary) twin.salary = r.salary;
+                }
+                continue;
+              }
               if (r.sourceId) knownIds.add(r.sourceId);
               const id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
               const job = { id, key, ...r, foundAt: new Date().toISOString(), searchKeyword: keyword };
               Object.assign(job, scoreJob(job, state.profile, kws));
-              job.status = job.score >= s.minScore ? 'new' : 'low_match';
-              state.jobs[id] = job; known.set(key, job); added++;
+              job.status = 'new'; // every match is shown; the user decides (auto-approve alone uses the apply score)
+              state.jobs[id] = job; known.set(key, job); if (crossKey(job)) cross.set(crossKey(job), job); added++;
               if (job.status === 'new') fresh.push(job);
             }
           } catch (e) {
@@ -573,7 +591,7 @@ async function runSearch({ auto = false } = {}) {
 }
 
 // ---------- Jobs ----------
-const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['low_match', 'Low match'], ['closed', 'Closed'], ['all', 'All'], ['archived', 'Archive']];
+const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['closed', 'Closed'], ['all', 'All'], ['archived', 'Archive']];
 
 const jobsUi = { q: '', sort: 'best', view: 'list', source: 'all', kind: 'all' };
 const rankOpts = () => ({ preferKinds: state.settings.preferKinds || [], all: jobs(), overrides: state.settings.companyKinds || {} });
@@ -674,24 +692,50 @@ function bestPicksCard(inTab) {
     h('p', { class: 'muted small' }, picks.length
       ? `Jobs with a ${s.applyMinScore ?? 70}%+ match, best first (your preferred company types and higher pay rank higher). ${left} more application(s) fit today's goal of ${s.dailyGoal || 10}.`
       : left ? `No new job has a ${s.applyMinScore ?? 70}%+ match yet. Lower the apply score in Settings or search again later.` : `Today's goal of ${s.dailyGoal || 10} applications is reached.`),
-    picks.length > 0 && h('ol', { class: 'picks' }, picks.map(({ job, rank }) => h('li', {}, h('a', { href: `#job/${encodeURIComponent(job.id)}` }, job.title), ` · ${job.company || 'Company not shown'} · ${job.score}% match · rank ${rank}${kindOf(job) !== 'unknown' ? ` · ${COMPANY_KINDS[kindOf(job)]}` : ''}`))));
+    picks.length > 0 && h('ol', { class: 'picks' }, picks.map(({ job, rank }) => h('li', {}, h('a', { href: `#job/${encodeURIComponent(job.id)}` }, job.title), ` · ${job.company || 'Company not shown'} · CV match ${job.score}% · Expectations match ${rank}%${kindOf(job) !== 'unknown' ? ` · ${COMPANY_KINDS[kindOf(job)]}` : ''}`))));
 }
 
 // About the company: a short public profile (Wikipedia/Wikidata through /api/company, cached on this
 // device for 30 days), the company type with a one-tap correction, and typical pay at the user's experience.
 const companyLoading = new Set();
-function companyAboutCard(j) {
-  const ck = companyKey(j.company);
+// Company profile from /api/company, kept on this device for 30 days. onDone runs when a fresh answer arrives.
+function companyProfile(name, onDone) {
+  const ck = companyKey(name);
   if (!ck) return null;
   const cache = (state.companyProfiles ||= {});
   const entry = cache[ck];
   const fresh = entry && Date.now() - Date.parse(entry.at) < 30 * 864e5;
   if (!fresh && !companyLoading.has(ck) && navigator.onLine !== false) {
     companyLoading.add(ck);
-    fetch(`/api/company?name=${encodeURIComponent(j.company)}`, { credentials: 'omit', headers: { Accept: 'application/json' } })
-      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) { cache[ck] = { at: new Date().toISOString(), profile: b.profile || null }; save(); if (route().name === 'job') render(); } })
+    fetch(`/api/company?name=${encodeURIComponent(name)}`, { credentials: 'omit', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) { cache[ck] = { at: new Date().toISOString(), profile: b.profile || null }; save(); onDone?.(); } })
       .catch(() => {}).finally(() => companyLoading.delete(ck));
   }
+  return entry || null;
+}
+
+// Company logo that shows the company profile in a small popup on hover, focus or tap
+function companyLogoPop(j, size = '') {
+  const pop = h('div', { class: 'company-pop', role: 'tooltip', id: `cp-${Math.random().toString(36).slice(2, 9)}` });
+  const fill = () => {
+    const entry = companyProfile(j.company, fill);
+    const p = entry?.profile;
+    const kind = kindOf(j);
+    pop.replaceChildren(h('b', {}, j.company || 'Company not shown'),
+      kind !== 'unknown' && h('span', { class: `chip kind-${kind}` }, COMPANY_KINDS[kind]),
+      h('p', {}, p ? companyParagraph(p) : entry ? 'No public profile found for this company (common for smaller firms).' : navigator.onLine === false ? 'Company profile needs internet.' : 'Loading company profile…'),
+      p && h('p', { class: 'muted small' }, 'Source: Wikipedia'));
+  };
+  const wrap = h('span', { class: 'logo-pop', tabindex: '0', role: 'button', 'aria-label': `About ${j.company || 'the company'}`, 'aria-describedby': pop.id,
+    onmouseenter: fill, onfocus: fill, onclick: (e) => { e.preventDefault(); e.stopPropagation(); fill(); wrap.classList.toggle('open'); } },
+  companyLogo(j.company, size), pop);
+  return wrap;
+}
+
+function companyAboutCard(j) {
+  const ck = companyKey(j.company);
+  if (!ck) return null;
+  const entry = companyProfile(j.company, () => { if (route().name === 'job') render(); });
   const p = entry?.profile;
   const kind = kindOf(j);
   const pay = typicalPay(j, jobs(), myYears());
@@ -794,15 +838,18 @@ function jobCard(j) {
   const dream = isDream(j.company);
   const card = h('div', { class: `card job${dream ? ' dream' : ''}${j.starred ? ' starred' : ''}`, tabindex: '0', 'data-id': j.id },
     h('button', { class: `star${j.starred ? ' on' : ''}`, title: j.starred ? 'Remove star' : 'Star this job', 'aria-label': j.starred ? 'Remove star' : 'Star this job', 'aria-pressed': String(!!j.starred), onclick: (e) => { e.stopPropagation(); j.starred = !j.starred; save(); render(); } }, j.starred ? '★' : '☆'),
-    companyLogo(j.company),
+    j.company ? companyLogoPop(j) : companyLogo(j.company),
     h('div', { class: 'job-main' },
       h('h3', {}, h('a', { href: `#job/${encodeURIComponent(j.id)}` }, j.title)),
       h('div', { class: 'company' }, j.company),
       h('div', { class: 'meta' }, [j.location, j.salary, j.postedAt && `Posted ${j.postedAt}`, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')),
-      h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'Match with your CV' }, `${j.score}% match`), j.status === 'new' && h('span', { class: 'tag new' }, 'New'),
+      h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'How well your CV matches this job' }, `CV match ${j.score}%`),
+        !['applied', 'interview', 'offer', 'rejected'].includes(j.status) && h('span', { class: 'score exp', title: 'CV match plus your preferred company type, pay and how fresh the job is' }, `Expectations match ${bestRank(j, rankOpts())}%`),
+        j.status === 'new' && h('span', { class: 'tag new' }, 'New'),
         age === 0 && h('span', { class: 'chip fresh' }, 'Today'),
         dream && h('span', { class: 'chip dream' }, '♥ Dream company'),
         kindOf(j) !== 'unknown' && h('span', { class: `chip kind-${kindOf(j)}` }, COMPANY_KINDS[kindOf(j)]),
+        j.alsoOn?.length > 0 && h('span', { class: 'chip also-on', title: 'The same job is posted on these portals too' }, `Also on: ${j.alsoOn.map((x) => x.source).join(', ')}`),
         mode && h('span', { class: 'chip' }, mode),
         fit && fit.level !== 'fit' && h('span', { class: 'chip warn', title: fit.text }, fit.level === 'under' ? 'Needs more experience' : 'You may be senior'),
         wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
@@ -948,9 +995,12 @@ function viewJob(id) {
   return [
     h('a', { href: '#jobs', class: 'back' }, '← Jobs'),
     h('div', { class: 'card' },
-      h('div', { class: 'job-head' }, companyLogo(j.company, 'lg'),
+      h('div', { class: 'job-head' }, j.company ? companyLogoPop(j, 'lg') : companyLogo(j.company, 'lg'),
         h('div', {}, h('h2', {}, j.title), h('div', { class: 'company' }, j.company), h('div', { class: 'meta' }, [j.location, j.salary, j.publisher && `via ${j.publisher}`].filter(Boolean).join(' · ')),
-          h('span', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}`, title: 'Match with your CV' }, `${j.score}% match`))),
+          h('span', { class: `score ${j.score >= 70 ? 'hi' : j.score >= 45 ? 'mid' : 'lo'}`, title: 'How well your CV matches this job' }, `CV match ${j.score}%`),
+          h('span', { class: 'score exp', title: 'CV match plus your preferred company type, pay and how fresh the job is' }, `Expectations match ${bestRank(j, rankOpts())}%`))),
+      j.alsoOn?.length > 0 && h('p', { class: 'also-on' }, `Also posted on ${j.alsoOn.length} more portal${j.alsoOn.length > 1 ? 's' : ''}: `,
+        ...j.alsoOn.flatMap((x, i) => [i ? ' · ' : '', link(safeUrl(x.url) || '#', `Open on ${x.source}`)])),
       h('div', { class: 'row wrap' }, statusSel, link(j.url, 'Open listing', 'btn ghost'),
         j.status === 'new' && h('button', { onclick: () => { setStatus(j, 'shortlisted'); render(); } }, 'Approve'),
         ['shortlisted', 'new'].includes(j.status) && h('button', { onclick: () => { setStatus(j, 'applied'); render(); } }, 'Mark applied'),
@@ -1771,7 +1821,6 @@ function skillEditor() {
 function rescore() {
   for (const j of jobs()) {
     Object.assign(j, scoreJob(j, state.profile, keywords()));
-    if (j.status === 'low_match' && j.score >= state.settings.minScore) j.status = 'new';
   }
 }
 
@@ -1835,13 +1884,13 @@ function viewSettings() {
       h('div', { class: 'grid2' },
         h('label', { class: 'f' }, h('span', {}, 'Posted within'), h('select', { onchange: (e) => { s.datePosted = e.target.value; } },
           [['day', 'Past 24 hours'], ['week', 'Past week'], ['month', 'Past month']].map(([v, t]) => h('option', { value: v, selected: s.datePosted === v }, t)))),
-        num(s, 'minScore', 'Minimum match score (%)', 'Below this, jobs go to "Low match".', { min: 0, max: 100 }))),
+        h('div', { class: 'help' }, 'Every job found is shown with its match %, so you decide. The apply score under "Approval and goals" is used only by auto-approve and Today\'s best picks.'))),
     h('div', { class: 'card' }, h('h3', {}, 'Approval and goals'),
       h('label', { class: 'f' }, h('span', {}, 'Approval mode')), seg,
       h('div', { class: 'help' }, 'Auto-approve moves new matching jobs to "Ready to apply" after this delay unless you dismiss them:'), delay,
       h('div', { class: 'grid2' },
-        num(s, 'dailyGoal', 'Daily application goal', '1 to 50', { min: 1, max: 50 }),
-        num(s, 'applyMinScore', 'Apply only at this match or above (%)', 'Auto-approve and "Today\'s best picks" use only jobs at or above this score. 70 is a good start.', { min: 0, max: 100 }),
+        num(s, 'dailyGoal', 'Daily application goal', 'Used by auto-approve and Today\'s best picks. You can still apply to any job yourself.', { min: 1, max: 50 }),
+        num(s, 'applyMinScore', 'Auto-approve only at this match or above (%)', 'Only auto-approve and "Today\'s best picks" use this. All jobs are still shown. 70 is a good start.', { min: 0, max: 100 }),
         num(s, 'followUpDays', 'Follow-up reminder after (days)', null, { min: 1, max: 60 }),
         h('label', { class: 'f' }, h('span', {}, 'Auto-archive old jobs'), h('select', { 'aria-label': 'Auto-archive old jobs', onchange: (e) => { s.autoArchiveDays = Number(e.target.value); } },
           [[0, 'Off'], [7, 'After 7 days'], [15, 'After 15 days'], [30, 'After 30 days'], [60, 'After 60 days']].map(([v, t]) => h('option', { value: String(v), selected: (s.autoArchiveDays ?? 30) === v }, t))))),
@@ -1857,7 +1906,7 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Checks run while the app is open or installed and running in the background (phones may pause it). Turn on notifications above to get an alert. For fully automatic applying, use the desktop tool.')),
     h('div', { class: 'card' }, h('h3', {}, 'Job sources'),
       h('p', { class: 'muted small' }, 'LinkedIn and Naukri work without any key: jobs are searched for the titles and cities above (from your CV if you have not added titles), scored against your CV, and jobs you already have are never added twice. JSearch and Adzuna are optional extras that need your own free API key, stored only on this device (encrypted if you set a password).'),
-      srcBox('linkedin'), srcBox('naukri'), srcBox('remotive'),
+      srcBox('linkedin'), srcBox('naukri'), srcBox('bigco'), srcBox('remotive'),
       srcBox('greenhouse'), srcBox('lever'),
       h('label', { class: 'f' }, h('span', {}, 'Company career boards (greenhouse:company or lever:company)')), listEditor('boards', 'e.g. greenhouse:companyname'),
       h('div', { class: 'help' }, 'Find the name in the company\'s careers link: boards.greenhouse.io/<name> or jobs.lever.co/<name>. Only jobs in your cities, India or remote are shown.'),
@@ -1901,8 +1950,7 @@ function aiCard(s, k, txt) {
         Object.entries(AI_PROVIDERS).map(([id, p]) => h('option', { value: id, selected: (s.aiProvider || 'gemini') === id }, p.label)))),
       h('label', { class: 'f' }, h('span', {}, 'Model'), models)),
     txt(k, 'aiKey', 'AI key', { type: 'password', autocomplete: 'off', 'aria-label': 'AI key' }), keyLink,
-    h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: !!s.aiUseCv, onchange: (e) => { s.aiUseCv = e.target.checked; } }),
-      ' Let the AI read my CV to write interview questions (your phone number, email and links are removed first)'),
+    h('p', { class: 'small muted' }, 'For interview questions the AI gets only your tech stack (skills) and years of experience. Your CV, name, phone, email, college and employers are never sent.'),
     h('div', { class: 'row' }, h('button', { class: 'ghost sm', onclick: async (e) => {
       const conf = { provider: s.aiProvider || 'gemini', key: (k.aiKey || '').trim(), model: s.aiModel };
       if (!aiReady(conf)) return toast('Paste a valid AI key first');

@@ -251,7 +251,6 @@
           h('div', { class: 'grid2' },
             h('label', { class: 'f' }, h('span', {}, 'Posted within'), h('select', { onchange: (e) => { s.datePosted = e.target.value; } },
               [['day', 'Past 24 hours'], ['week', 'Past week'], ['month', 'Past month']].map(([v, t]) => h('option', { value: v, selected: s.datePosted === v }, t)))),
-            num(() => s.minScore, (v) => { s.minScore = v; }, 'Minimum match score (%)', 'Jobs below this are marked "Low match".', { min: 0, max: 100 }),
             num(() => s.searchIntervalMin, (v) => { s.searchIntervalMin = v; }, 'Search every (minutes)', 'Minimum 30.', { min: 30 }),
             num(() => s.maxResultsPerSearch, (v) => { s.maxResultsPerSearch = v; }, 'Results per keyword and location', null, { min: 5, max: 50 }))),
         h('h2', {}, 'Approval and applying'),

@@ -74,7 +74,7 @@ class Engine {
               try { details = await portal.fetchDetails(r); } catch (e) { details = { description: '' }; }
               const job = { id, portal: pid, ...r, ...details, foundAt: new Date(this.now()).toISOString(), searchKeyword: keyword };
               Object.assign(job, scoreJob(job, profile, keywords));
-              this.setStatus(job, job.score >= settings.minScore ? 'pending_approval' : 'low_match', 'search',
+              this.setStatus(job, 'pending_approval', 'search', // every match is shown; auto-approve alone uses autoApplyMinScore
                 { pendingSince: new Date(this.now()).toISOString() });
               this.store.jobs[id] = job;
               added++;

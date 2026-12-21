@@ -138,7 +138,7 @@ export function portalSearchLinks(keyword, location = '', { years = null } = {})
   ];
 }
 
-export const JOB_SOURCES = ['LinkedIn', 'Naukri', 'Indeed', 'Glassdoor', 'Jooble', 'Careerjet', 'Adzuna', 'Remotive', 'Greenhouse', 'Lever'];
+export const JOB_SOURCES = ['LinkedIn', 'Naukri', 'Indeed', 'Glassdoor', 'Jooble', 'Careerjet', 'Adzuna', 'Remotive', 'Greenhouse', 'Lever', 'Company site'];
 export function jobSource(j) {
   const p = String(j?.publisher || '').toLowerCase();
   return JOB_SOURCES.find((s) => p.includes(s.toLowerCase())) || (p === 'manual' ? 'Manual' : 'Other');

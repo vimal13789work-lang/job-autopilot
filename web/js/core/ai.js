@@ -67,14 +67,15 @@ export async function askAI(ai, system, user, { fetchImpl = globalThis.fetch, ti
 const clip = (s, n) => String(s || '').slice(0, n);
 const SYS = 'You are a senior technical interviewer and career coach for the Indian job market. Be specific, honest and practical. Reply ONLY with JSON matching the schema given. Never invent facts about the candidate.';
 
-export function questionsPrompt({ cvText, profile = {}, job = null, round = 'mixed', level = 'medium', n = 8 }) {
+export function questionsPrompt({ profile = {}, job = null, round = 'mixed', level = 'medium', n = 8 }) {
   return [SYS, [
     `Create ${n} interview questions for this candidate${job ? ' and this job' : ''}.`,
     `Round: ${round} (technical = skills and CV projects, hr = behavioural and HR, mixed = both). Difficulty: ${level}.`,
-    'At least half the questions must come from specific lines, projects or skills in the CV. If a job is given, focus on skills that are in both the CV and the job, and include one question on a skill the job needs that the CV lacks.',
+    'Base the questions on the candidate\'s tech stack and experience level. If a job is given, focus on skills that are in both the stack and the job, and include one question on a skill the job needs that the stack lacks.',
     'Schema: {"questions":[{"q":"question","skill":"skill or HR","why":"why an interviewer asks this, one line","cover":"comma-separated points a strong answer covers"}]}',
-    `Candidate: ${profile.totalYears ?? '?'} years, titles: ${(profile.titles || []).join(', ')}, skills: ${(profile.skills || []).join(', ')}.`,
-    `CV (personal details removed):\n${clip(redact(cvText), 9000)}`,
+    // Privacy: only the tech stack and years of experience are sent. Never the CV text, name, contact
+    // details, education, employers or projects.
+    `Candidate: ${profile.totalYears ?? '?'} years of experience; tech stack: ${(profile.skills || []).slice(0, 40).join(', ') || 'not given'}.`,
     job ? `Job: ${job.title} at ${job.company}\n${clip(job.description, 5000)}` : '',
   ].filter(Boolean).join('\n\n')];
 }
@@ -87,7 +88,7 @@ export function gradePrompt({ question, cover, answer, job = null, profile = {} 
     cover ? `Points a strong answer covers: ${clip(cover, 600)}` : '',
     job ? `Role: ${job.title} at ${job.company}` : '',
     `Candidate background: ${profile.totalYears ?? '?'} years; skills: ${(profile.skills || []).slice(0, 25).join(', ')}.`,
-    `Answer:\n${clip(redact(answer), 4000) || '(no answer given)'}`,
+    `Answer:\n${clip(redact(answer, [profile.name]), 4000) || '(no answer given)'}`,
   ].filter(Boolean).join('\n\n')];
 }
 

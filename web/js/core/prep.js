@@ -11,13 +11,20 @@ const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9#+.\s/-]/g, 
 const stem = (w) => w.replace(/(ations?|ments?|ings?|ies|ed|es|s|ly)$/, '').slice(0, 7);
 
 // ---------- Remove personal details before any text goes to an AI service ----------
-export function redact(text) {
-  return String(text || '')
+export function redact(text, names = []) {
+  let out = String(text || '')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/g, '[phone]')
     .replace(/\+\d{1,3}[\s-]?\d{6,12}\b/g, '[phone]')
     .replace(/https?:\/\/\S+|(?:www\.)?(?:linkedin|github)\.com\/\S+/gi, '[link]')
     .replace(/\b\d{6}\b/g, '[pin]');
+  // The person's name (full and each part of 3+ letters) is removed too
+  for (const n of names.filter(Boolean)) {
+    for (const part of [n, ...String(n).split(/\s+/)].filter((p) => p.length >= 3)) {
+      out = out.replace(new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), '[name]');
+    }
+  }
+  return out;
 }
 
 // ---------- Lines from the CV that an interviewer will ask about ----------

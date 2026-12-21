@@ -100,7 +100,7 @@ export function makePrepView(ctx) {
   function questionsCard(j) {
     const { key, list, fromAi } = questionsFor(j);
     const sel = (label, val, opts, on) => h('label', { class: 'f' }, h('span', {}, label), h('select', { 'aria-label': label, onchange: (e) => { on(e.target.value); ui.mock = null; render(); } }, Object.entries(opts).map(([v, t]) => h('option', { value: v, selected: val === v }, t))));
-    const canAi = aiReady(ai()) && ctx.state.settings.aiUseCv;
+    const canAi = aiReady(ai());
     return h('div', { class: 'card' },
       h('div', { class: 'bar' }, h('h3', {}, j ? `Questions for ${j.company}` : 'Questions from your CV'), h('span', { class: 'chip' }, fromAi ? '✦ AI' : 'Built-in')),
       h('div', { class: 'grid2' },
@@ -111,15 +111,47 @@ export function makePrepView(ctx) {
       h('div', { class: 'row wrap' },
         h('button', { disabled: !list.length, onclick: () => startMock(j, list) }, 'Start mock interview'),
         canAi && h('button', { class: 'ghost', disabled: !!ui.busy, onclick: () => run('questions', async () => {
-          const [sys, user] = questionsPrompt({ cvText: ctx.state.cvText, profile: ctx.state.profile || {}, job: j, round: ui.round, level: ui.level, n: 8 });
+          const [sys, user] = questionsPrompt({ profile: ctx.state.profile || {}, job: j, round: ui.round, level: ui.level, n: 8 });
           const qs = cleanQuestions(await askAI(ai(), sys, user), 10);
           if (!qs.length) throw new Error('The AI returned no questions. Try again.');
           ui.aiQs[key] = qs;
-        }) }, ui.busy === 'questions' ? 'Writing questions…' : '✦ AI questions from my CV'),
+        }) }, ui.busy === 'questions' ? 'Writing questions…' : '✦ AI questions for my tech stack'),
         fromAi && h('button', { class: 'ghost', onclick: () => { delete ui.aiQs[key]; render(); } }, 'Use built-in questions'),
         h('button', { class: 'ghost sm', onclick: () => copyText(list.map((x, i) => `${i + 1}. ${x.q}${x.cover ? `\n   Cover: ${x.cover}` : ''}`).join('\n'), 'Questions copied') }, 'Copy')),
-      aiReady(ai()) && !ctx.state.settings.aiUseCv && h('p', { class: 'muted small' }, 'To get AI questions from your CV, allow it under Settings → AI help.'),
       !aiReady(ai()) && h('p', { class: 'muted small' }, 'Tip: add a free Gemini or Groq key under Settings → AI help for questions written for your CV and detailed feedback on every answer.'));
+  }
+
+  // ---------- Prepare interview using AI (signed-in users) ----------
+  // Needs the Google sign-in (Online mode) and a free AI key. Writes questions from the CV for the chosen
+  // job, and a company briefing when a job is chosen. Name, email, phone and links are removed first.
+  function aiPrepCard(j) {
+    const signedIn = ctx.state.mode === 'online' && !!ctx.state.cloud;
+    const privacy = h('div', { class: 'muted small privacy-note' },
+      h('b', {}, '🔒 What the AI sees: only your tech stack and years of experience'),
+      h('ul', { class: 'list' },
+        h('li', {}, `Sent: your skills (${(ctx.state.profile?.skills || []).slice(0, 8).join(', ') || 'from your CV'}${(ctx.state.profile?.skills || []).length > 8 ? '…' : ''}) and ${ctx.state.profile?.totalYears ?? '?'} years of experience, plus the public job listing you chose.`),
+        h('li', {}, 'Never sent: your CV, name, phone number, email, address, college, employers or projects.'),
+        h('li', {}, 'In a mock interview, the answer you type is sent for feedback, with any name, email or phone number in it removed.'),
+        h('li', {}, 'Your CV and all your data stay on this device, encrypted if you set a password under Settings. Nothing is sold or shared.')));
+    let body;
+    if (!signedIn) {
+      body = [h('p', {}, 'To prepare with AI, sign in with your Google account first.'),
+        h('button', { onclick: () => ctx.signIn() }, 'Sign in with Google')];
+    } else if (!aiReady(ai())) {
+      body = [h('p', {}, `Signed in as ${ctx.state.cloud.email || ctx.state.cloud.name}. One more step: add a free AI key (Google Gemini or Groq).`),
+        h('a', { class: 'btn', href: '#settings' }, 'Add a free AI key')];
+    } else {
+      body = [h('p', {}, j ? `Questions for your tech stack and the ${j.title} role at ${j.company}, plus a company briefing.` : 'Questions for your tech stack and experience. Choose a job above to also get a company briefing.'),
+        h('button', { disabled: !!ui.busy, onclick: () => run('aiprep', async () => {
+          const [sys, user] = questionsPrompt({ profile: ctx.state.profile || {}, job: j, round: ui.round, level: ui.level, n: 8 });
+          const qs = cleanQuestions(await askAI(ai(), sys, user), 10);
+          if (!qs.length) throw new Error('The AI returned no questions. Try again.');
+          ui.aiQs[questionsFor(j).key] = qs;
+          if (j) { const [s2, u2] = companyPrompt({ company: j.company, job: j }); j.aiCompany = { ...cleanCompany(await askAI(ai(), s2, u2)), at: new Date().toISOString() }; save(); }
+          toast('Your AI interview prep is ready below');
+        }) }, ui.busy === 'aiprep' ? 'Preparing…' : '✦ Prepare interview using AI')];
+    }
+    return h('div', { class: 'card ai-prep' }, h('h3', {}, 'Prepare interview using AI'), ...body, privacy);
   }
 
   // ---------- Mock interview ----------
@@ -246,6 +278,7 @@ export function makePrepView(ctx) {
       h('div', { class: 'card' }, h('h2', {}, 'Interview prep'),
         h('p', { class: 'muted small' }, 'Company details, questions from your CV and a mock interview with feedback on every answer: what went well, what to fix and how, and what a strong answer sounds like.'),
         targetPicker(all)),
+      !ui.mock && aiPrepCard(j),
       ui.mock ? mockCard(j) : null,
       j && companyCard(j, all),
       !ui.mock && questionsCard(j),

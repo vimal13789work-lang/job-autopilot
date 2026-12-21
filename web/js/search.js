@@ -30,7 +30,7 @@ async function builtIn(source, { keyword, location, datePosted, board, key }) {
   })).filter((j) => j.title && j.url);
 }
 const siteOrigin = () => globalThis.location?.origin || 'https://jobs.privacy360.online';
-const SOURCE_NAMES = { linkedin: 'LinkedIn', naukri: 'Naukri', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever', jooble: 'Jooble', careerjet: 'Careerjet' };
+const SOURCE_NAMES = { bigco: 'Company site', linkedin: 'LinkedIn', naukri: 'Naukri', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever', jooble: 'Jooble', careerjet: 'Careerjet' };
 
 // Company career boards ("greenhouse:postman", "lever:company") from Settings
 export function parseBoards(list) {
@@ -59,6 +59,12 @@ export const PROVIDERS = {
     keyHelp: 'Public Naukri job listings for your titles and cities. You apply on Naukri with your Naukri profile.',
     builtIn: true, ready: () => true,
     search: (o) => builtIn('naukri', o),
+  },
+  bigco: {
+    name: 'Big companies\' own career sites (built in, no key)',
+    keyHelp: 'Jobs straight from the career sites of Amazon, NVIDIA, Salesforce, Adobe, Walmart Global Tech, Intel, Mastercard, PayPal and Dell, in India.',
+    builtIn: true, allCities: true, ready: () => true,
+    search: (o) => builtIn('bigco', o),
   },
   remotive: {
     name: 'Remotive: remote jobs open to India (built in, no key)',

@@ -137,8 +137,9 @@ test('AI requests: Gemini and Groq shapes, JSON parsing, errors, cleaning', asyn
   const qs = a.cleanQuestions({ questions: [{ q: 'Explain the GC in .NET?', skill: '.NET' }, { q: 'x' }, 'bad'] });
   assert.strictEqual(qs.length, 1);
   assert.ok(qs[0].id.startsWith('ai:'));
-  const [, user] = a.questionsPrompt({ cvText: CV, profile: { skills: ['.NET'] } });
-  assert.ok(!user.includes('vimal@example.com') && user.includes('microservices'));
+  const [, user] = a.questionsPrompt({ cvText: CV, profile: { name: 'Vimal Kumar', skills: ['.NET', 'Azure'], totalYears: 9, companies: ['Contoso'], titles: ['Senior Software Engineer'] } });
+  assert.match(user, /9 years of experience; tech stack: \.NET, Azure\./);
+  assert.ok(!/vimal|contoso|microservices|Senior Software Engineer/i.test(user), 'only the tech stack and experience go to the AI');
   assert.strictEqual(a.cleanCompany({ known: false, culture: ['a', '', 'b'] }).culture.length, 2);
 });
 
@@ -159,7 +160,9 @@ test('Interview page in the browser: company, CV questions, mock with feedback, 
       sent = route.request().postData();
       const body = JSON.parse(sent);
       const user = body.messages[1].content;
-      const content = /Evaluate the candidate answer/.test(user)
+      const content = /briefing on the employer/.test(user)
+        ? { known: true, about: 'Contoso builds cloud software.', culture: ['Supportive teams'], process: ['Two technical rounds'], tips: ['Know Azure well'] }
+        : /Evaluate the candidate answer/.test(user)
         ? { score: 6, verdict: 'Decent start', strengths: ['Clear structure'], improve: [{ issue: 'No numbers', fix: 'Add the cost saved' }], expected: 'I migrated 40 services…', followUp: 'How did you test it?' }
         : { questions: [{ q: 'How did you plan the AKS migration?', skill: 'Azure', why: 'From your CV', cover: 'plan, risks, rollback' }] };
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }) });
@@ -200,18 +203,33 @@ test('Interview page in the browser: company, CV questions, mock with feedback, 
     await page.click('.mock button:has-text("Close")');
     assert.match(await page.locator('#view').innerText(), /Your mock interview progress/);
 
+    // "Prepare interview using AI": offline users are asked to sign in with Google first
+    const aiPrep = page.locator('.card.ai-prep');
+    assert.match(await aiPrep.innerText(), /sign in with your Google account first/i);
+    assert.match(await aiPrep.innerText(), /only your tech stack and years of experience[\s\S]*Never sent: your CV, name, phone number, email/);
+    assert.ok(await aiPrep.getByRole('button', { name: 'Sign in with Google' }).isVisible());
+
     // Turn on AI (Groq) in Settings
     await page.goto(`${base}#settings`);
     await page.selectOption('select[aria-label="AI service"]', 'groq');
     await page.fill('input[aria-label="AI key"]', 'gsk_test1234567890abcdefghij');
-    await page.check('text=Let the AI read my CV');
     await page.click('button:has-text("Save settings")');
     assert.strictEqual(await page.evaluate(() => window.__ja.state.settings.aiProvider), 'groq');
 
+    // Signed in (Online mode) with a key: one button prepares questions and the company briefing
+    await page.evaluate(() => { const s = window.__ja.state; s.mode = 'online'; s.cloud = { email: 'vimal@example.com', name: 'Vimal Kumar' }; s.profile.name = 'Vimal Kumar'; });
     await page.goto(`${base}#prep/a`);
-    await page.click('button:has-text("AI questions from my CV")');
+    await page.click('button:has-text("Prepare interview using AI")');
     await page.waitForSelector('.qa:has-text("AKS migration")');
-    assert.ok(!sent.includes('vimal@example.com') && !sent.includes('98765'), 'personal details never leave the device');
+    await page.waitForSelector('.company-card:has-text("Contoso builds cloud software.")');
+    await page.evaluate(() => { const s = window.__ja.state; s.mode = 'offline'; s.cloud = null; });
+
+    await page.goto(`${base}#prep/a`);
+    await page.click('button:has-text("AI questions for my tech stack")');
+    await page.waitForSelector('.qa:has-text("AKS migration")');
+    assert.ok(!sent.includes('vimal@example.com') && !sent.includes('98765') && !/Vimal/i.test(sent), 'name, email and phone never leave the device');
+    assert.ok(!/Contoso|microservices|hosting cost/i.test(JSON.parse(sent).messages[1].content), 'no CV text, employer or project is sent: only tech stack and experience');
+    assert.match(JSON.parse(sent).messages[1].content, /8 years of experience; tech stack: \.NET, C#, Azure/);
     await page.click('button:has-text("Start mock interview")');
     await page.fill('#mock-answer', 'I planned it in waves with a rollback for each.');
     await page.click('button:has-text("Check my answer")');

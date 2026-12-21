@@ -117,6 +117,10 @@ async function freshPage() {
     const u = new URL(route.request().url());
     builtIn.push(Object.fromEntries(u.searchParams));
     const src = u.searchParams.get('source');
+    if (src === 'linkedin' && u.searchParams.get('l') === 'Noida') {
+      // The same job as on Naukri: shown once, with "Also on"
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: src, jobs: [{ sourceId: 'linkedin:4100000777', title: 'Dot Net Core Developer', company: 'Naukri Test Co', location: 'Noida, Uttar Pradesh, India', url: 'https://www.linkedin.com/jobs/view/4100000777/', description: 'C#, .NET Core' }] }) });
+    }
     const jobs = src === 'naukri' && u.searchParams.get('l') === 'Noida' ? [{ sourceId: 'naukri:211224500777', title: 'Dot Net Core Developer', company: 'Naukri Test Co', location: 'Noida',
       url: 'https://www.naukri.com/job-listings-dot-net-core-developer-211224500777', description: 'C#, .NET Core, Azure, SQL Server', salary: '12-18 Lacs PA' }] : [];
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: src, jobs }) });
@@ -168,8 +172,16 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   // LinkedIn and Naukri are searched without any key, for every title and city
   assert.ok(builtIn.some((b) => b.source === 'linkedin') && builtIn.some((b) => b.source === 'naukri'), JSON.stringify(builtIn));
   assert.ok(builtIn.every((b) => b.q && b.l && b.age && Object.keys(b).length === 4), 'only title, city and age are sent');
-  const nk = await page.evaluate(() => Object.values(window.__ja.state.jobs).find((j) => j.sourceId === 'naukri:211224500777'));
-  assert.strictEqual(nk.publisher, 'Naukri');
+  const twins = await page.evaluate(() => Object.values(window.__ja.state.jobs).filter((j) => j.company === 'Naukri Test Co'));
+  assert.strictEqual(twins.length, 1, 'the same job on LinkedIn and Naukri is kept once');
+  const nk = twins[0];
+  assert.strictEqual(nk.publisher, 'LinkedIn');
+  assert.deepStrictEqual(nk.alsoOn.map((x) => x.source), ['Naukri']);
+  await page.getByText('Also on: Naukri').first().waitFor();
+  // Hover on the company logo: the company profile pops up
+  const logo = page.locator('.logo-pop[aria-label="About Northwind Labs"]').first();
+  await logo.hover();
+  await page.locator('.company-pop:visible').getByText('Northwind Labs is a software product company.').waitFor({ timeout: 10000 });
   assert.ok(nk.score > 0);
   assert.ok(calls.length >= 1 && calls.every((c) => c.key === 'test-key-123'));
   assert.match(calls[0].url, /query=.*Noida/);

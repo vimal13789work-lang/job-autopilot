@@ -26,8 +26,8 @@ const pick = (html, re) => (html.match(re) || [])[1] || '';
 // ---------- Input ----------
 // linkedin, naukri, careerjet, jooble: one city per call. remotive (remote jobs), greenhouse and lever
 // (company career boards): all cities in one call, comma separated, filtered here.
-export const SOURCES = ['linkedin', 'naukri', 'careerjet', 'jooble', 'remotive', 'greenhouse', 'lever'];
-const MULTI_CITY = new Set(['remotive', 'greenhouse', 'lever']);
+export const SOURCES = ['linkedin', 'naukri', 'careerjet', 'jooble', 'remotive', 'greenhouse', 'lever', 'bigco'];
+const MULTI_CITY = new Set(['remotive', 'greenhouse', 'lever', 'bigco']);
 export function parseQuery(url, headers = new Headers()) {
   const p = url.searchParams;
   const source = p.get('source');
@@ -195,6 +195,59 @@ export function parseCareerjet(json) {
   })).filter((j) => j.url && j.title);
 }
 
+// ---------- Big companies' own career sites ----------
+// Amazon's public job search, and companies whose careers site runs on Workday (public JSON used by
+// their own careers page). One call searches them all; a company that fails is skipped.
+export const BIG_COMPANIES = [
+  { name: 'NVIDIA', host: 'nvidia.wd5.myworkdayjobs.com', tenant: 'nvidia', site: 'NVIDIAExternalCareerSite' },
+  { name: 'Salesforce', host: 'salesforce.wd12.myworkdayjobs.com', tenant: 'salesforce', site: 'External_Career_Site' },
+  { name: 'Adobe', host: 'adobe.wd5.myworkdayjobs.com', tenant: 'adobe', site: 'external_experienced' },
+  { name: 'Walmart Global Tech', host: 'walmart.wd5.myworkdayjobs.com', tenant: 'walmart', site: 'WalmartExternal' },
+  { name: 'Intel', host: 'intel.wd1.myworkdayjobs.com', tenant: 'intel', site: 'External' },
+  { name: 'Mastercard', host: 'mastercard.wd1.myworkdayjobs.com', tenant: 'mastercard', site: 'CorporateCareers' },
+  { name: 'PayPal', host: 'paypal.wd1.myworkdayjobs.com', tenant: 'paypal', site: 'jobs' },
+  { name: 'Dell Technologies', host: 'dell.wd1.myworkdayjobs.com', tenant: 'dell', site: 'External' },
+];
+
+export function parseWorkday(json, co, { q, l }) {
+  const cities = cityList(l);
+  return (json?.jobPostings || []).filter((j) => titleMatches(j.title, q) && placeMatches(j.locationsText, cities)).map((j) => ({
+    sourceId: `workday:${co.tenant}:${String(j.bulletFields?.[0] || j.externalPath || '').replace(/[^\w-]/g, '').slice(-40)}`,
+    title: one(j.title), company: co.name, location: one(j.locationsText), postedAt: null,
+    url: /^\/job\//.test(j.externalPath || '') ? `https://${co.host}/en-US/${co.site}${j.externalPath}` : '',
+    publisher: 'Company site', description: '', salary: null, posted: one(j.postedOn),
+  })).filter((j) => j.url && j.sourceId.length > 12);
+}
+
+export function parseAmazon(json, { q, l }) {
+  const cities = cityList(l);
+  return (json?.jobs || []).filter((j) => titleMatches(j.title, q) && placeMatches(`${j.normalized_location || ''} ${j.location || ''} ${j.country_code === 'IND' ? 'India' : ''}`, cities)).map((j) => ({
+    sourceId: `amazon:${String(j.id_icims || j.id || '').replace(/\D/g, '')}`, title: one(j.title), company: one(j.company_name) || 'Amazon',
+    location: one(j.normalized_location || j.location), postedAt: day(j.posted_date), url: /^\/[\w/-]+$/.test(j.job_path || '') ? `https://www.amazon.jobs${j.job_path}` : '',
+    publisher: 'Company site', description: [plain(j.description_short), j.basic_qualifications ? `Qualifications: ${plain(j.basic_qualifications)}` : ''].filter(Boolean).join('\n').slice(0, 12000), salary: null,
+  })).filter((j) => j.url && j.sourceId !== 'amazon:');
+}
+
+async function bigCompanies(fetchFn, query) {
+  const tasks = [
+    (async () => {
+      const u = new URL('https://www.amazon.jobs/en/search.json');
+      for (const [k, v] of Object.entries({ base_query: query.q, country: 'IND', result_limit: '50', sort: 'recent' })) u.searchParams.set(k, v);
+      return parseAmazon(await fetchJson(fetchFn, u.toString()), query);
+    })(),
+    ...BIG_COMPANIES.map(async (co) => {
+      const res = await fetchFn(`https://${co.host}/wday/cxs/${co.tenant}/${co.site}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': UA },
+        body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: `${query.q} India` }) });
+      if (!res.ok) throw new Error(`${co.name} ${res.status}`);
+      return parseWorkday(await res.json(), co, query);
+    }),
+  ];
+  const results = await Promise.allSettled(tasks);
+  const jobs = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  if (!jobs.length && results.every((r) => r.status === 'rejected')) throw new SourceError('upstream', 'no company site answered');
+  return jobs;
+}
+
 // ---------- Fetching ----------
 class SourceError extends Error { constructor(code, m) { super(m); this.code = code; } }
 
@@ -219,6 +272,7 @@ export async function searchSource(query, fetchFn = fetch) {
     }));
     return jobs;
   }
+  if (query.source === 'bigco') return bigCompanies(fetchFn, query);
   if (query.source === 'remotive') {
     const u = new URL('https://remotive.com/api/remote-jobs'); u.searchParams.set('search', query.q); u.searchParams.set('limit', '100');
     return parseRemotive(await fetchJson(fetchFn, u.toString()), query);
@@ -248,7 +302,7 @@ export async function searchSource(query, fetchFn = fetch) {
 }
 
 // ---------- Handler ----------
-const NAMES = { linkedin: 'LinkedIn', naukri: 'Naukri', careerjet: 'Careerjet', jooble: 'Jooble', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever' };
+const NAMES = { bigco: 'Company career sites', linkedin: 'LinkedIn', naukri: 'Naukri', careerjet: 'Careerjet', jooble: 'Jooble', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever' };
 const json = (status, body, cacheSec = 0) => new Response(JSON.stringify(body), {
   status,
   headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheSec ? `public, max-age=${cacheSec}` : 'no-store', 'X-Content-Type-Options': 'nosniff' },

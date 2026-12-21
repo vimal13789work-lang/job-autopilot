@@ -58,6 +58,8 @@ class Store {
       settings: { ...base.settings, ...data.settings, portals: { ...base.settings.portals, ...(data.settings || {}).portals } },
       answers: { ...base.answers, ...data.answers },
     };
+    // Every job found is shown for the user to decide; jobs once hidden as "Low match" go back to approval
+    for (const j of Object.values(this.data.jobs || {})) if (j.status === 'low_match') j.status = 'pending_approval';
     this.save();
   }
   save() { writeSecure(this.file, JSON.stringify(this.data, null, 2)); }

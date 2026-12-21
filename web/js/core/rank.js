@@ -59,6 +59,19 @@ export function experienceRange(text) {
 }
 const jobExp = (j) => experienceRange(j.experience) || experienceRange(j.description?.slice(0, 2000));
 
+// The same job posted on several portals: same company, same title (minus seniority words and
+// punctuation) and same first city. Used to show "Also on Naukri, LinkedIn…" instead of a duplicate.
+const CITY_ALIAS = { gurgaon: 'gurugram', bangalore: 'bengaluru', bombay: 'mumbai', 'new delhi': 'delhi', 'delhi ncr': 'delhi' };
+export function crossKey(j) {
+  const ck = companyKey(j?.company);
+  const t = String(j?.title || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/\bdot\s*net\b/g, '.net').replace(/[^a-z0-9.#+]+/g, ' ')
+    .split(' ').map((w) => w.replace(/\.+$/, '')).filter((w) => w && !['sr', 'senior', 'jr', 'junior', 'urgent', 'hiring', 'opening', 'immediate', 'joiner', 'joiners', 'for', 'the', 'a'].includes(w)).join(' ');
+  let city = String(j?.location || '').toLowerCase().split(/[,/|(-]/)[0].trim();
+  city = CITY_ALIAS[city] || city.replace(/^greater\s+/, '');
+  if (!ck || !t) return '';
+  return `${ck}|${t}|${city}`;
+}
+
 // Typical pay this company lists for someone with the user's experience, then the same for the market.
 // Only real figures from listings on this device are used; with none, the answer says so.
 export function typicalPay(job, all, years) {
