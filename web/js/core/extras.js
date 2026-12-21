@@ -184,6 +184,3 @@ export function digestText(picks, siteUrl = 'https://jobs.privacy360.online/') {
   return picks.map(({ job, rank }, i) => `${i + 1}. ${job.title} at ${job.company || 'company not shown'} (${job.location || 'location not shown'})\n   CV match ${job.score}% · Expectations match ${rank}%\n   ${job.url || ''}`).join('\n\n')
     + `\n\nOpen Job Autopilot: ${siteUrl}`;
 }
-
-// A Gemini key copied from Google AI Studio
-export const looksLikeGeminiKey = (s) => /^AIza[\w-]{35}$/.test(String(s || '').trim());

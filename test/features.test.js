@@ -28,7 +28,7 @@ test('AI cover letter sends only the job, stack and years; name and contacts are
   assert.strictEqual(A.cleanCover({}, profile), '');
 });
 
-test('recruiter links, career sites, digest timing and Gemini key format', async () => {
+test('recruiter links, career sites and digest timing', async () => {
   const X = await imp('web/js/core/extras.js');
   const r = X.recruiterLinks({ company: 'Acme Tech', title: 'Senior .NET Developer' });
   assert.deepStrictEqual(r.map((x) => x.label), ['Recruiters at Acme Tech', 'Hiring managers at Acme Tech']);
@@ -43,8 +43,6 @@ test('recruiter links, career sites, digest timing and Gemini key format', async
   assert.strictEqual(X.digestDue(null, at(9)), true);
   assert.strictEqual(X.digestDue(at(9).toDateString(), at(18)), false, 'once a day');
   assert.match(X.digestText([{ job: { title: 'Dev', company: 'Acme', location: 'Noida', score: 80, url: 'https://x.in/1' }, rank: 77 }]), /1\. Dev at Acme \(Noida\)\n {3}CV match 80% · Expectations match 77%\n {3}https:\/\/x\.in\/1/);
-  assert.ok(X.looksLikeGeminiKey('AIza' + 'a'.repeat(35)));
-  assert.ok(!X.looksLikeGeminiKey('gsk_' + 'a'.repeat(40)));
 });
 
 test('ATS check: score, missing skills and keywords, format problems', async () => {
@@ -63,4 +61,42 @@ test('ATS check: score, missing skills and keywords, format problems', async () 
   assert.ok(issues.some((x) => /very short/.test(x)) && issues.some((x) => /No email/.test(x)) && issues.some((x) => /"Experience" heading/.test(x)));
   const cols = Array.from({ length: 12 }, () => 'Senior Engineer at Contoso        Skills: C#, Azure, SQL').join('\n');
   assert.ok(formatIssues(cols, {}).some((x) => /two columns or tables/.test(x)));
+});
+
+test('Gemini setup: any key is tried with one real request and saved only if Gemini answers', async () => {
+  const { aiReady } = await imp('web/js/core/ai.js');
+  assert.ok(aiReady({ provider: 'gemini', key: 'AQ.Ab8RN6x_y-Z9x_y-Z9x_y-Z9' }), 'new AQ. keys are tried');
+  assert.ok(!aiReady({ provider: 'gemini', key: 'has spaces in it ok' }));
+  const { chromium } = require('playwright');
+  const { createServer } = require('../scripts/serve-web');
+  const srv = createServer();
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const seen = [];
+    await page.route('https://generativelanguage.googleapis.com/**', async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-goog-api-key', 'access-control-allow-methods': 'POST' } });
+      const key = route.request().headers()['x-goog-api-key'];
+      seen.push(key);
+      if (key === 'AQ.Ab-good-key_123456') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }) });
+      return route.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } }) });
+    });
+    const base = `http://127.0.0.1:${srv.address().port}/`;
+    await page.goto(`${base}#settings`);
+    const box = page.locator('.gemini-setup').first();
+    await box.waitFor();
+    await box.locator('input[aria-label="Gemini key"]').fill('wrong-key-0000000');
+    await box.getByRole('button', { name: 'Save' }).click();
+    await box.getByText(/Gemini did not accept this key/).waitFor();
+    assert.strictEqual(await page.evaluate(() => window.__ja.state.keys.aiKey), '', 'a key Gemini rejects is not saved');
+    await box.locator('input[aria-label="Gemini key"]').fill('AQ.Ab-good-key_123456');
+    await box.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.gemini-setup').first().getByText('✓ Gemini is on. Your key is saved on this device.').waitFor();
+    assert.strictEqual(await page.evaluate(() => window.__ja.state.keys.aiKey), 'AQ.Ab-good-key_123456');
+    assert.deepStrictEqual(seen, ['wrong-key-0000000', 'AQ.Ab-good-key_123456']);
+    assert.deepStrictEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
 });

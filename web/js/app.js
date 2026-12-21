@@ -31,7 +31,7 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
-import { hiddenReason, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES, careerSiteLinks, recruiterLinks, digestDue, digestText, looksLikeGeminiKey } from './core/extras.js';
+import { hiddenReason, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES, careerSiteLinks, recruiterLinks, digestDue, digestText } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
@@ -2010,14 +2010,22 @@ function viewSettings() {
 // Turn on Gemini in two steps: open Google AI Studio's key page, copy the key, press "Paste my key".
 // The key is checked, saved on this device only, and tested. (A Google sign-in alone cannot create a key.)
 function geminiSetup(onDone) {
-  const status = h('span', { class: 'small muted', role: 'status' });
+  const on = (state.settings.aiProvider || 'gemini') === 'gemini' && !!state.keys.aiKey;
+  const status = h('span', { class: 'small muted', role: 'status' }, on ? '✓ Gemini is on. Your key is saved on this device.' : '');
   const manual = h('input', { type: 'password', placeholder: 'Or paste the key here', autocomplete: 'off', 'aria-label': 'Gemini key', class: 'grow' });
+  // No guessing from the key's shape (Google changes formats, e.g. "AIza…" then "AQ.…"):
+  // send one real request to Gemini, and save the key only if Gemini answers.
   const useKey = async (raw) => {
     const key = String(raw || '').trim();
-    if (!looksLikeGeminiKey(key)) { status.textContent = 'That does not look like a Gemini key (it starts with "AIza"). Copy it again from AI Studio.'; return; }
-    state.keys.aiKey = key; state.settings.aiProvider = 'gemini'; state.settings.aiModel = ''; save();
-    status.textContent = 'Saved. Testing…';
-    try { await askAI(aiConf(), 'Reply only with JSON.', 'Reply with {"ok":true}'); toast('Gemini is on'); status.textContent = 'Gemini is on.'; onDone?.(); } catch (e) { status.textContent = `Saved, but the test failed: ${e.message}`; }
+    if (!key) { status.textContent = 'Paste the key from AI Studio first.'; return; }
+    if (!/^[\x21-\x7e]{10,300}$/.test(key)) { status.textContent = 'The pasted text has spaces or odd characters. In AI Studio, press the copy icon next to the key and paste again.'; return; }
+    status.textContent = 'Checking the key with Gemini…';
+    const conf = { provider: 'gemini', key, model: '' };
+    try {
+      await askAI(conf, 'Reply only with JSON.', 'Reply with {"ok":true}');
+      state.keys.aiKey = key; state.settings.aiProvider = 'gemini'; state.settings.aiModel = ''; save();
+      status.textContent = '✓ Gemini is on. Your key is saved on this device.'; toast('Gemini is on'); onDone?.();
+    } catch (e) { status.textContent = `Gemini did not accept this key: ${e.message}`; }
   };
   return h('div', { class: 'gemini-setup' },
     h('b', {}, 'Turn on Gemini (free) in 2 steps'),
@@ -2054,7 +2062,7 @@ function aiCard(s, k, txt) {
 }
 
 function validateSettings(s, k, a) {
-  if (k.aiKey && !/^[\w.-]{20,200}$/.test(k.aiKey.trim())) return 'The AI key looks wrong. Copy it again from the provider.';
+  if (k.aiKey && !/^[\x21-\x7e]{10,300}$/.test(k.aiKey.trim())) return 'The AI key has spaces or odd characters. Copy it again from the provider.';
   if (s.aiProvider && !AI_PROVIDERS[s.aiProvider]) return 'Choose an AI service';
   if (!s.locations.length) return 'Add at least one location';
   if (![0, 30, 60, 180, 360].includes(s.autoCheckMin)) return 'Choose how often to check for new jobs';

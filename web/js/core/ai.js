@@ -18,7 +18,8 @@ export const AI_PROVIDERS = {
   },
 };
 
-export const aiReady = (ai) => !!(ai && AI_PROVIDERS[ai.provider] && /^[\w.-]{20,200}$/.test(ai.key || ''));
+// Any printable key is tried; the AI service itself says whether it is valid (key formats change)
+export const aiReady = (ai) => !!(ai && AI_PROVIDERS[ai.provider] && /^[\x21-\x7e]{10,300}$/.test(ai.key || ''));
 const modelOf = (ai) => (/^[\w./:-]{3,80}$/.test(ai.model || '') ? ai.model : AI_PROVIDERS[ai.provider].models[0]);
 
 // Models sometimes wrap JSON in ``` fences or add a sentence around it
