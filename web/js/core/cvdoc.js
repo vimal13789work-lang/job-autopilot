@@ -119,7 +119,8 @@ const O = {
   fresher: ['summary', 'education', 'projects', 'skills', 'experience', 'certifications', 'achievements', 'languages'],
   sidebar: ['summary', 'experience', 'projects', 'achievements', 'education'],
 };
-const T = (id, field, name, style, order, about, titles = {}, extra = {}) => ({ id, field, name, style, order: O[order], titles, about, ats: style !== 'sidebar', ...extra });
+const ONE_PAGE = new Set(['it-fullstack', 'it-backend', 'it-frontend', 'it-qa', 'it-mobile', 'it-crm', 'it-embedded', 'it-support', 'it-fresher', 'it-onepage', 'compact']);
+const T = (id, field, name, style, order, about, titles = {}, extra = {}) => ({ id, field, name, style, order: O[order], titles, about, ats: style !== 'sidebar', pages: ONE_PAGE.has(id) ? 1 : 2, ...extra });
 
 // Templates. All follow what recruiters and applicant tracking systems (ATS) read best: latest job first,
 // one column, standard headings, real text (no images), 10-12 pt body. Only the two-column sidebar
@@ -198,4 +199,16 @@ export function cvGaps(doc) {
   if (doc.experience.length && !doc.experience.some((e) => e.lines.some((l) => /\d/.test(l)))) add('numbers', 'Numbers in your achievements, e.g. "cut cost by 30%", "team of 5"');
   if (!(doc.education || []).length) add('education', 'Education (degree, college, year)');
   return gaps;
+}
+
+// One-page version: the 4 latest jobs with up to 4 points each; older jobs in one line each.
+// Multi-page templates keep everything.
+export function fitOnePage(doc) {
+  const d = { ...doc, experience: doc.experience.slice(0, 4).map((e) => ({ ...e, lines: e.lines.slice(0, 4) })) };
+  const older = doc.experience.slice(4);
+  if (older.length) d.earlier = older.map((e) => [e.heading, e.period && `(${e.period})`].filter(Boolean).join(' '));
+  d.projects = (doc.projects || []).slice(0, 3);
+  d.certifications = (doc.certifications || []).slice(0, 5);
+  d.achievements = (doc.achievements || []).slice(0, 3);
+  return d;
 }

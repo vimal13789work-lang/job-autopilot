@@ -45,6 +45,15 @@ test('CV sections, experience entries and missing details', async () => {
   for (const f of ['ops', 'sales', 'finance', 'hr', 'fresher']) assert.ok(C.CV_TEMPLATES.filter((t) => t.field === f).length >= 2, f);
   assert.strictEqual(new Set(C.CV_TEMPLATES.map((t) => t.id)).size, C.CV_TEMPLATES.length);
   assert.ok(C.CV_TEMPLATES.filter((t) => !t.ats).every((t) => t.style === 'sidebar'));
+  const it = C.CV_TEMPLATES.filter((t) => t.field === 'it');
+  assert.strictEqual(it.filter((t) => t.pages === 1).length, 10, '10 single-page IT templates');
+  assert.strictEqual(it.filter((t) => t.pages === 2).length, 10, '10 multi-page IT templates');
+  const many = { ...d, experience: Array.from({ length: 6 }, (_, i) => ({ heading: `Job ${i}`, period: `${2020 - i} - ${2021 - i}`, lines: ['a', 'b', 'c', 'd', 'e'] })) };
+  const one = C.fitOnePage(many);
+  assert.strictEqual(one.experience.length, 4);
+  assert.ok(one.experience.every((e) => e.lines.length === 4));
+  assert.deepStrictEqual(one.earlier, ['Job 4 (2016 - 2017)', 'Job 5 (2015 - 2016)']);
+  assert.strictEqual(many.experience[0].lines.length, 5, 'the original is not changed');
   assert.deepStrictEqual(C.sectionOrder('fresher').slice(0, 3), ['summary', 'education', 'projects']);
   assert.strictEqual(C.sectionTitle('ops-results', 'skills'), 'Core competencies');
   assert.strictEqual(C.sectionTitle('it-cloud', 'skills'), 'Cloud and DevOps toolkit');
@@ -79,18 +88,25 @@ test('CV templates page in the browser', async () => {
     await page.click('.pill:has-text("Freshers")');
     const names = await page.locator('.tpl-name').allInnerTexts();
     assert.ok(names.some((n) => /Fresher/.test(n)) && !names.some((n) => /Supply chain|Back-end/.test(n)));
-    await page.click('.tpl:has-text("Fresher: education first")');
+    await page.click('.tpl:has-text("Fresher: education first") .tpl-thumb');
     assert.match(await page.locator('.cv-paper').innerText(), /Career objective[\s\S]*Education[\s\S]*Internships and experience/i);
 
+    // Length filter
+    await page.click('.pill:has-text("All fields")');
+    await page.click('.pill:has-text("Single page")');
+    assert.ok((await page.locator('.tpl-name').allInnerTexts()).every((n) => /Single page/.test(n)));
+    await page.click('.pill:has-text("Any length")');
+    await page.click('.pill:has-text("Freshers")');
+
     // View opens a full preview; Close returns
-    await page.click('button:has-text("View")');
+    await page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'View' }).click();
     await page.waitForSelector('.cv-viewer .cv-paper.big');
     await page.click('.cv-viewer button:has-text("Close")');
     assert.strictEqual(await page.locator('.cv-viewer').count(), 0);
 
     // Download: the print copy holds only the CV
     await page.evaluate(() => { window.print = () => { window.__printed = document.getElementById('print-cvdoc')?.innerText || ''; }; });
-    await page.click('.card button:has-text("Download PDF")');
+    await page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'Download PDF' }).click();
     await page.waitForFunction(() => window.__printed);
     assert.match(await page.evaluate(() => window.__printed), /Vimal Kumar/);
 
