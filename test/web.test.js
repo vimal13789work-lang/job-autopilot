@@ -111,8 +111,18 @@ async function freshPage() {
     calls.push({ url: route.request().url(), key: route.request().headers()['x-rapidapi-key'] });
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ data: FAKE_JOBS }) });
   });
+  // Built-in LinkedIn and Naukri search (Cloudflare Worker /api/jobs in production)
+  const builtIn = [];
+  await ctx.route('**/api/jobs?**', (route) => {
+    const u = new URL(route.request().url());
+    builtIn.push(Object.fromEntries(u.searchParams));
+    const src = u.searchParams.get('source');
+    const jobs = src === 'naukri' && u.searchParams.get('l') === 'Noida' ? [{ sourceId: 'naukri:211224500777', title: 'Dot Net Core Developer', company: 'Naukri Test Co', location: 'Noida',
+      url: 'https://www.naukri.com/job-listings-dot-net-core-developer-211224500777', description: 'C#, .NET Core, Azure, SQL Server', salary: '12-18 Lacs PA' }] : [];
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: src, jobs }) });
+  });
   await page.goto(base);
-  return { ctx, page, errors, calls };
+  return { ctx, page, errors, calls, builtIn };
 }
 
 async function uploadCv(page, file) {
@@ -136,7 +146,7 @@ test('reads PDF and Word CVs in the browser under the strict CSP', async () => {
 });
 
 test('full journey: search, approve, apply, tailor, reminders, skill gap, backup, lock', async () => {
-  const { ctx, page, errors, calls } = await freshPage();
+  const { ctx, page, errors, calls, builtIn } = await freshPage();
   await uploadCv(page, 'cv.txt');
 
   // Settings: API key, one city
@@ -149,7 +159,13 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   // Search (mocked API)
   await page.goto(`${base}#jobs`);
   await page.click('#btn-search');
-  await page.getByText(/Found \d+ jobs, 3 new/).waitFor({ timeout: 10000 });
+  await page.getByText(/Found \d+ jobs, 4 new/).waitFor({ timeout: 10000 });
+  // LinkedIn and Naukri are searched without any key, for every title and city
+  assert.ok(builtIn.some((b) => b.source === 'linkedin') && builtIn.some((b) => b.source === 'naukri'), JSON.stringify(builtIn));
+  assert.ok(builtIn.every((b) => b.q && b.l && b.age && Object.keys(b).length === 4), 'only title, city and age are sent');
+  const nk = await page.evaluate(() => Object.values(window.__ja.state.jobs).find((j) => j.sourceId === 'naukri:211224500777'));
+  assert.strictEqual(nk.publisher, 'Naukri');
+  assert.ok(nk.score > 0);
   assert.ok(calls.length >= 1 && calls.every((c) => c.key === 'test-key-123'));
   assert.match(calls[0].url, /query=.*Noida/);
   const st = await page.evaluate(() => Object.values(window.__ja.state.jobs).map((j) => [j.title, j.status, j.url]));
@@ -218,7 +234,7 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   await page.fill('input[aria-label="Restore password"]', 'backup-pass-1');
   await page.click('button:has-text("Restore backup")');
   await page.waitForSelector('text=Backup restored');
-  assert.strictEqual(await page.evaluate(() => Object.keys(window.__ja.state.jobs).length), 3);
+  assert.strictEqual(await page.evaluate(() => Object.keys(window.__ja.state.jobs).length), 4, "3 JSearch jobs + 1 Naukri job");
 
   // Password lock: data encrypted at rest, wrong password refused
   await page.goto(`${base}#data`);
@@ -238,7 +254,7 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   await page.waitForSelector('#app:not([hidden])');
   await page.click('nav a[data-route="home"]');
   await page.waitForSelector('.stats');
-  assert.strictEqual(await page.evaluate(() => Object.keys(window.__ja.state.jobs).length), 3);
+  assert.strictEqual(await page.evaluate(() => Object.keys(window.__ja.state.jobs).length), 4);
 
   assert.deepStrictEqual(errors.filter((e) => !/favicon/.test(e)), []);
   await ctx.close();

@@ -19,7 +19,7 @@ const DEFAULT_SETTINGS = {
   maxResultsPerSearch: 25,
   headless: false,
   paused: true, // starts paused; the user starts it after reviewing CV and settings
-  portals: { linkedin: { enabled: true, easyApplyOnly: true } },
+  portals: { linkedin: { enabled: true, easyApplyOnly: true }, naukri: { enabled: true } },
 };
 
 const DEFAULT_ANSWERS = {

@@ -70,7 +70,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
+    sources: { linkedin: true, naukri: true, jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '' },
   prep: { history: [] },
@@ -520,7 +520,7 @@ async function runSearch({ auto = false } = {}) {
   if (!plan().canSearch) { toast('Your free trial has ended. Subscribe to keep searching.'); return go('#plan'); }
   const s = state.settings;
   const providers = Object.entries(PROVIDERS).filter(([id, p]) => s.sources[id] && p.ready(state.keys));
-  if (!providers.length) { if (auto) return; toast('Add a free API key under Settings → Job sources first'); return go('#settings'); }
+  if (!providers.length) { if (auto) return; toast('Turn on at least one job source under Settings → Job sources'); return go('#settings'); }
   const kws = keywords();
   if (!kws.length) return toast('Add at least one job title under Settings');
   const calls = providers.length * kws.length * s.locations.length;
@@ -530,6 +530,8 @@ async function runSearch({ auto = false } = {}) {
   const fresh = [];
   const errors = new Set();
   const known = new Map(jobs().map((j) => [j.key, j]));
+  // A job already in the tracker (found, applied, dismissed or archived) is never added again
+  const knownIds = new Set(jobs().map((j) => j.sourceId).filter(Boolean));
   try {
     outer: for (const [, p] of providers) {
       for (const keyword of kws) {
@@ -539,7 +541,8 @@ async function runSearch({ auto = false } = {}) {
             found += list.length;
             for (const r of list) {
               const key = jobKey(r);
-              if (known.has(key) || hiddenReason(r, s)) continue;
+              if (known.has(key) || (r.sourceId && knownIds.has(r.sourceId)) || hiddenReason(r, s)) continue;
+              if (r.sourceId) knownIds.add(r.sourceId);
               const id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
               const job = { id, key, ...r, foundAt: new Date().toISOString(), searchKeyword: keyword };
               Object.assign(job, scoreJob(job, state.profile, kws));
@@ -1778,7 +1781,8 @@ function viewSettings() {
       cost,
       h('p', { class: 'muted small' }, 'Checks run while the app is open or installed and running in the background (phones may pause it). Turn on notifications above to get an alert. For fully automatic applying, use the desktop tool.')),
     h('div', { class: 'card' }, h('h3', {}, 'Job sources'),
-      h('p', { class: 'muted small' }, 'Each source needs your own free API key. Keys are stored only on this device (encrypted if you set a password).'),
+      h('p', { class: 'muted small' }, 'LinkedIn and Naukri work without any key: jobs are searched for the titles and cities above (from your CV if you have not added titles), scored against your CV, and jobs you already have are never added twice. JSearch and Adzuna are optional extras that need your own free API key, stored only on this device (encrypted if you set a password).'),
+      srcBox('linkedin'), srcBox('naukri'),
       srcBox('jsearch'), txt(k, 'rapidApiKey', 'RapidAPI key (JSearch)', { type: 'password', autocomplete: 'off' }),
       srcBox('adzuna'), h('div', { class: 'grid2' }, txt(k, 'adzunaId', 'Adzuna App ID', { autocomplete: 'off' }), txt(k, 'adzunaKey', 'Adzuna App Key', { type: 'password', autocomplete: 'off' }))),
     aiCard(s, k, txt),

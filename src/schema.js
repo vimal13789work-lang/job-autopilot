@@ -20,6 +20,7 @@ const Settings = z.object({
   paused: z.boolean(),
   portals: z.object({
     linkedin: z.object({ enabled: z.boolean(), easyApplyOnly: z.boolean() }),
+    naukri: z.object({ enabled: z.boolean() }),
   }),
 }).strict();
 

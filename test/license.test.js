@@ -119,6 +119,7 @@ test('trial ends, search is blocked, payment details shown, activation unlocks s
       body: JSON.stringify(ok ? { fields: { plan: { stringValue: 'monthly' }, expiresAt: { timestampValue: new Date(Date.now() + 20 * DAY).toISOString() } } } : { error: { code: 404 } }) });
   });
   await ctx.route('https://jsearch.p.rapidapi.com/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ data: [] }) }));
+  await ctx.route('**/api/jobs?**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ jobs: [] }) }));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base);

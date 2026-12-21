@@ -26,6 +26,7 @@ flowchart LR
     ENG --> ANS["Answer resolver<br/>src/answers.js"]
     ENG --> REG["Portal registry<br/>src/portals/index.js"]
     REG --> LI["LinkedIn adapter<br/>src/portals/linkedin.js"]
+    REG --> NK["Naukri adapter<br/>src/portals/naukri.js"]
     LI --> BR["Browser manager<br/>src/browser.js (mutex)"]
     ENG --> ST[("store.json<br/>0600")]
     CV --> UP[("uploads/<br/>CV file 0600")]
@@ -33,6 +34,7 @@ flowchart LR
   end
   LI -- "public job listings<br/>(no login)" --> LIPUB["linkedin.com<br/>guest job API"]
   BR -- "Easy Apply in<br/>user's logged-in browser" --> LIWEB["linkedin.com"]
+  NK -- "search page + Apply button<br/>+ chatbot, in user's browser" --> NKWEB["naukri.com"]
 ```
 
 | Module | Responsibility |
@@ -116,12 +118,12 @@ sequenceDiagram
 ```text
 settings   locations[], keywords[], datePosted, approveMode, autoApproveDelaySec, dailyLimit,
            minScore, searchIntervalMin, applyGapSec{min,max}, maxResultsPerSearch, headless,
-           paused, portals{linkedin{enabled, easyApplyOnly}}
+           paused, portals{linkedin{enabled, easyApplyOnly}, naukri{enabled}}
 answers    phone, city, totalYears, noticePeriodDays, currentCtcLakh, expectedCtcLakh,
            authorizedToWork, needSponsorship, willingToRelocate, comfortableOnsite,
            hasBachelors, skillYears{}, custom[{question, answer}]
 profile    name, email, phone, totalYears, titles[], skills[], suggestedKeywords[], cvFile
-jobs       { "linkedin:<id>": { title, company, location, url, description, score, matched[],
+jobs       { "linkedin:<id>" | "naukri:<id>": { title, company, location, url, description, score, matched[],
            missing[], status, history[], appliedAt, questions[], lastError, attempts } }
 questions  { normalized question: { question, jobs[] } }
 log        last 500 events
@@ -219,3 +221,12 @@ Follow-up reminders are derived, not stored: an `applied` job with no reply afte
 ### Why the web app does not auto-apply
 
 Browsers isolate websites from each other (the same-origin policy), so a page on `github.io` cannot open and fill a LinkedIn form. Auto-applying therefore stays in the desktop app, which drives a real browser locally.
+
+## Built-in web search (`/api/jobs`)
+
+The web app cannot call LinkedIn or Naukri from the browser (CORS), so the Cloudflare Worker
+([`worker/jobs.js`](../worker/jobs.js)) fetches their public, signed-out job listings for a title, city and age filter
+and returns a cleaned JSON list. Only those three values reach the Worker; the CV, profile and answers never leave the
+device, and scoring against the CV happens in the browser. Same-origin requests only, input validated, results cached
+for 30 minutes per search, and at most 40 uncached searches a minute per visitor IP, so it stays on the free plan.
+If a site refuses the request, the app shows a clear message and the other sources keep working.

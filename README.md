@@ -11,6 +11,7 @@ A privacy-first job search assistant that reads your CV, finds matching openings
 ![Runs locally](https://img.shields.io/badge/runs-100%25%20locally-6f42c1)
 ![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
 ![Portal](https://img.shields.io/badge/portal-LinkedIn%20Easy%20Apply-0A66C2?logo=linkedin&logoColor=white)
+![Portal](https://img.shields.io/badge/portal-Naukri-4A90E2)
 
 <img src="docs/images/approvals.png" alt="Approvals board with matched jobs and their scores" width="860">
 
@@ -53,9 +54,9 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 |---|---|---|
 | Install | Open the link, tap *Add to Home screen* | Node.js + `npm start` |
 | Runs on | Any phone or computer | Windows, macOS, Linux |
-| Finds and scores jobs | ✓ (your own free API key) | ✓ |
+| Finds and scores jobs | ✓ LinkedIn and Naukri built in, no key (JSearch/Adzuna optional) | ✓ LinkedIn and Naukri |
 | Approve / reject, daily goal | ✓ | ✓ |
-| Applies automatically | – (opens the listing; you apply and tap *Mark applied*) | ✓ LinkedIn Easy Apply |
+| Applies automatically | – (opens the listing; you apply and tap *Mark applied*) | ✓ Naukri and LinkedIn Easy Apply |
 | CV tailoring tips, cover letters | ✓ | – |
 | Skill Hub (gaps + courses), dashboard, reminders | ✓ | – |
 | Password lock, backup and restore | ✓ | – |
@@ -79,7 +80,8 @@ Applying for jobs is repetitive: search the same keywords in several cities, ope
 | **Auto-archive** | Closed, dismissed and low-match jobs move to the **Archive** by themselves after a period you choose; restore any time. |
 | **Clean CV PDF** | One tap turns your extracted profile into a neat one-page CV, saved as PDF on your device. |
 | **Today's 5 questions** | A fresh set of interview questions from your CV skills appears on Home every day. |
-| **Pluggable portals** | Each portal is one file behind a common interface, so Naukri and others can be added without touching the rest. |
+| **Naukri auto-apply** | Searches Naukri in the app's browser for every title and city, scores each job against your CV, and applies with the Apply button using the profile and resume saved on your Naukri account. Questions from Naukri's apply chatbot (notice period, years with a skill, relocation, CTC…) are answered only from your saved answers; an unknown question stops that application without submitting and appears under **Needs input**. Jobs that go to a company website, and jobs you already applied to, are listed separately and never applied to twice. |
+| **Pluggable portals** | Each portal is one file behind a common interface (LinkedIn and Naukri today), so Indeed and others can be added without touching the rest. |
 
 ## Web app (mobile)
 
@@ -95,7 +97,7 @@ A static, installable web app (PWA) in [`web/`](web). It has no server and no da
 | Feature | What it does |
 |---|---|
 | **On-device CV reading** | PDF, Word or text CVs are read inside the browser; the file is never uploaded. |
-| **Job search** | Uses the user's own free API key (JSearch, which covers LinkedIn, Indeed, Naukri and Glassdoor listings via Google Jobs, or Adzuna). You can also add any job manually. |
+| **Job search** | LinkedIn and Naukri are built in and need no key: the site's Cloudflare Worker (`/api/jobs`, [`worker/jobs.js`](worker/jobs.js)) reads their public listings for your titles and cities (taken from your CV if you set none), results are cached for 30 minutes and rate limited per visitor, and a job already in your tracker is never added again. Optionally also uses the user's own free API key (JSearch, which covers LinkedIn, Indeed, Naukri and Glassdoor listings via Google Jobs, or Adzuna). You can also add any job manually. |
 | **Approval** | Manual, or auto-approve after a delay you choose. |
 | **CV tailoring** | For each job: coverage %, the employer's exact wording for skills you already have, what to put first, and honest gap notes. |
 | **Cover letters** | Formal or short drafts built only from your real CV data; edit and copy. |
@@ -288,7 +290,7 @@ npm test
 - [x] Mobile web app (PWA) with on-device storage, password lock and backups
 - [x] CV tailoring tips, cover letters, dashboard and reminders
 - [x] Skill Hub: skill gaps with free and paid courses ranked for your CV
-- [ ] Naukri.com support (desktop)
+- [x] Naukri.com support (desktop auto-apply, web search)
 - [x] Optional paid plans: free trial, UPI payment, Firebase licences (email hashes only)
 - [ ] Export application history to CSV
 - [ ] Indeed and other portals

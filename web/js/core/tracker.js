@@ -66,7 +66,7 @@ export function setupSteps(state, { providersReady = false } = {}) {
   return [
     { id: 'cv', text: 'Upload your CV', done: Boolean(state.profile), href: '#cv' },
     { id: 'keywords', text: 'Check job titles and cities', done: Boolean(state.settings?.keywords?.length && state.settings?.locations?.length), href: '#settings' },
-    { id: 'key', text: 'Add a free job-source API key', done: providersReady, href: '#settings' },
+    { id: 'key', text: 'Turn on a job source (LinkedIn and Naukri need no key)', done: providersReady, href: '#settings' },
     { id: 'search', text: 'Run your first search', done: Boolean(state.lastSearchAt) || jobs.length > 0, href: '#jobs' },
     { id: 'apply', text: 'Apply to your first job', done: jobs.some((j) => j.appliedAt), href: '#jobs/shortlisted' },
     { id: 'learn', text: 'Start a course in the Skill Hub', done: Object.keys(state.learning?.courses || {}).length > 0, href: '#hub' },

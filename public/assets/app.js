@@ -62,10 +62,10 @@
     const s = state.status;
     alertChanges(s);
     drawAlerts();
-    const li = s.login.linkedin;
+    const signIn = (v) => (v === true ? 'signed in' : v === false ? 'sign-in required' : 'not checked');
     $('#statusbar').replaceChildren(
       h('span', {}, 'Today: ', h('b', {}, `${s.appliedToday}/${s.dailyLimit}`), ' applied'),
-      h('span', {}, 'LinkedIn: ', h('b', {}, li === true ? 'signed in' : li === false ? 'sign-in required' : 'not checked')),
+      ...state.portals.filter((p) => state.settings.portals[p.id]?.enabled).map((p) => h('span', {}, `${p.name}: `, h('b', {}, signIn(s.login[p.id])))),
       h('span', {}, s.busy ? h('b', {}, s.busy === 'search' ? 'Searching…' : 'Applying…') : `Next search: ${s.paused ? 'paused' : rel(s.nextSearchAt)}`),
     );
     const pause = $('#btn-pause');
@@ -243,7 +243,6 @@
         h('select', { onchange: (e) => { unit = Number(e.target.value); } },
           h('option', { value: 1, selected: unit === 1 }, 'seconds'), h('option', { value: 60, selected: unit === 60 }, 'minutes'), h('option', { value: 3600, selected: unit === 3600 }, 'hours')));
       delayBox.hidden = s.approveMode !== 'auto';
-      const li = state.status.login.linkedin;
       return [
         h('h2', {}, 'Search'),
         h('div', { class: 'card' },
@@ -265,13 +264,18 @@
             num(() => s.applyGapSec.max, (v) => { s.applyGapSec.max = v; }, 'Maximum gap between applications (seconds)', null, { min: 30 }))),
         h('h2', {}, 'Job portals'),
         h('div', { class: 'card' },
-          h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('b', {}, 'LinkedIn'), ` · ${li === true ? 'signed in' : li === false ? 'sign-in required' : 'not checked yet'}`),
-            h('button', { class: 'ghost', onclick: async () => { await api('/portals/linkedin/login', { method: 'POST' }); toast('A browser window opened. Sign in to LinkedIn there, then press "Check".'); } }, 'Sign in'),
-            h('button', { class: 'ghost', onclick: async () => { const r = await api('/portals/linkedin/check-login', { method: 'POST' }); toast(r.loggedIn ? 'Signed in' : 'Not signed in'); render(); } }, 'Check')),
-          h('label', { class: 'f' }, h('input', { type: 'checkbox', checked: s.portals.linkedin.enabled, onchange: (e) => { s.portals.linkedin.enabled = e.target.checked; } }), ' Enable LinkedIn'),
-          h('label', { class: 'f' }, h('input', { type: 'checkbox', checked: s.portals.linkedin.easyApplyOnly, onchange: (e) => { s.portals.linkedin.easyApplyOnly = e.target.checked; } }), ' Easy Apply jobs only (other jobs must be applied to on the company site)'),
+          ...state.portals.map((p) => {
+            const st = state.status.login[p.id];
+            return h('div', { class: 'portal' },
+              h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('b', {}, p.name), ` · ${st === true ? 'signed in' : st === false ? 'sign-in required' : 'not checked yet'}`),
+                h('button', { class: 'ghost', onclick: async () => { await api(`/portals/${p.id}/login`, { method: 'POST' }); toast(`A browser window opened. Sign in to ${p.name} there, then press "Check".`); } }, 'Sign in'),
+                h('button', { class: 'ghost', onclick: async () => { const r = await api(`/portals/${p.id}/check-login`, { method: 'POST' }); toast(r.loggedIn ? 'Signed in' : 'Not signed in'); render(); } }, 'Check')),
+              h('label', { class: 'f' }, h('input', { type: 'checkbox', checked: s.portals[p.id].enabled, onchange: (e) => { s.portals[p.id].enabled = e.target.checked; } }), ` Search and apply on ${p.name}`),
+              p.id === 'linkedin' && h('label', { class: 'f' }, h('input', { type: 'checkbox', checked: s.portals.linkedin.easyApplyOnly, onchange: (e) => { s.portals.linkedin.easyApplyOnly = e.target.checked; } }), ' Easy Apply jobs only (other jobs must be applied to on the company site)'),
+              p.id === 'naukri' && h('div', { class: 'help' }, 'Naukri applies with the profile and resume saved on your Naukri account. Jobs that send you to the company website are listed separately. Naukri allows about 50 applications a day; 10–20 is safer.'));
+          }),
           h('label', { class: 'f' }, h('input', { type: 'checkbox', checked: s.headless, onchange: (e) => { s.headless = e.target.checked; } }), ' Run the browser hidden (headless)'),
-          h('div', { class: 'help' }, 'Never enter your password in this app. Sign in only in the browser window, on LinkedIn\'s own site.')),
+          h('div', { class: 'help' }, 'Never enter your password in this app. Sign in only in the browser window, on the job site itself.')),
         h('button', { onclick: async () => {
           s.autoApproveDelaySec = Math.round(delayVal * unit);
           try { await api('/settings', { method: 'PUT', body: s }); toast('Settings saved'); render(); } catch (e) { toast(e.message); }

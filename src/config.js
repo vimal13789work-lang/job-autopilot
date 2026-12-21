@@ -21,5 +21,6 @@ module.exports = {
   MAX_CV_BYTES: 5 * 1024 * 1024,
   // Tests only: point at a mock LinkedIn. Production always uses the real domain.
   LINKEDIN_BASE: process.env.LINKEDIN_BASE_URL || 'https://www.linkedin.com',
+  NAUKRI_BASE: process.env.NAUKRI_BASE_URL || 'https://www.naukri.com',
   TICK_MS: Number(process.env.TICK_MS) || 15000,
 };

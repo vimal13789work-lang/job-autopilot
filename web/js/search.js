@@ -4,7 +4,43 @@ const TPR = { day: 'today', week: 'week', month: 'month' };
 const DAYS = { day: 1, week: 7, month: 30 };
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
+// LinkedIn and Naukri are built in: this site's own server (/api/jobs) reads their public listings,
+// so no key or account is needed. Only the job title, city and date filter are sent.
+async function builtIn(source, { keyword, location, datePosted }) {
+  const u = new URL('/api/jobs', siteOrigin());
+  u.searchParams.set('source', source);
+  u.searchParams.set('q', keyword);
+  u.searchParams.set('l', location);
+  u.searchParams.set('age', datePosted || 'week');
+  let res;
+  try { res = await fetch(u, { credentials: 'omit', headers: { Accept: 'application/json' } }); } catch {
+    throw new Error('Could not reach the job search. Check your internet connection.');
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.message || `${source === 'naukri' ? 'Naukri' : 'LinkedIn'} search is not available right now (${res.status})`);
+  return (Array.isArray(body.jobs) ? body.jobs : []).map((j) => ({
+    sourceId: String(j.sourceId || ''), title: strip(j.title), company: strip(j.company), location: strip(j.location) || location,
+    description: String(j.description || '').slice(0, 12000), url: safeUrl(j.url), publisher: source === 'naukri' ? 'Naukri' : 'LinkedIn',
+    postedAt: j.postedAt || null, salary: j.salary ? strip(j.salary) : null, experience: j.experience ? strip(j.experience) : undefined,
+  })).filter((j) => j.title && j.url);
+}
+const siteOrigin = () => globalThis.location?.origin || 'https://jobs.privacy360.online';
+
 export const PROVIDERS = {
+  linkedin: {
+    name: 'LinkedIn (built in, no key needed)',
+    keyHelp: 'Public LinkedIn job listings for your titles and cities. You apply on LinkedIn (Easy Apply where available).',
+    builtIn: true,
+    ready: () => true,
+    search: (o) => builtIn('linkedin', o),
+  },
+  naukri: {
+    name: 'Naukri (built in, no key needed)',
+    keyHelp: 'Public Naukri job listings for your titles and cities. You apply on Naukri with your Naukri profile.',
+    builtIn: true,
+    ready: () => true,
+    search: (o) => builtIn('naukri', o),
+  },
   jsearch: {
     name: 'JSearch (LinkedIn, Indeed, Naukri, Glassdoor via Google Jobs)',
     keyHelp: 'Free key from rapidapi.com → search "JSearch" → Subscribe (Basic) → copy X-RapidAPI-Key.',

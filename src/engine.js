@@ -62,7 +62,9 @@ class Engine {
         outer: for (const keyword of keywords) {
           for (const location of settings.locations) {
             let list;
-            try { list = await portal.search({ keyword, location, settings }); }
+            try {
+              list = await portal.search({ keyword, location, settings, withBrowser: (fn) => this.withBrowser(fn, { headless: settings.headless }) });
+            }
             catch (e) { notes.push(`${portal.name}: ${e.message}`); if (e.name === 'RateLimited') break outer; continue; }
             found += list.length;
             for (const r of list) {
