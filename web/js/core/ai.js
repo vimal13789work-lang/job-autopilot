@@ -126,3 +126,23 @@ export function cleanCompany(j) {
     culture: arr(j?.culture, 4, 200), process: arr(j?.process, 6, 160), focus: arr(j?.focus, 8, 120), tips: arr(j?.tips, 5, 240), askThem: arr(j?.askThem, 3, 200),
   };
 }
+
+// Cover letter: only the public job listing, the tech stack and years of experience are sent.
+// The AI writes [Your name] and the app fills in the real name and contacts on the device.
+export function coverPrompt({ job, profile = {}, tone = 'formal' }) {
+  return ['You write short, honest cover letters for job applications in India. Reply only with JSON.', [
+    `Write a ${tone === 'short' ? '90-120 word' : '160-220 word'} cover letter for this job.`,
+    'Use only the skills and experience given. Do not invent employers, projects, numbers or degrees. Sign off with "[Your name]". Do not write any address, phone number or email.',
+    'Schema: {"letter":"the full letter text"}',
+    `Candidate: ${profile.totalYears ?? '?'} years of experience; tech stack: ${(profile.skills || []).slice(0, 40).join(', ') || 'not given'}.`,
+    `Job: ${clip(job.title, 200)} at ${clip(job.company || 'the company', 120)}\n${clip(job.description, 5000)}`,
+  ].join('\n\n')];
+}
+export function cleanCover(r, profile = {}, answers = {}) {
+  let t = String(r?.letter || (typeof r === 'string' ? r : '')).trim().slice(0, 4000);
+  if (!t) return '';
+  const name = profile.name || '';
+  const contact = [profile.email, profile.phone || answers.phone].filter(Boolean).join(' | ');
+  t = t.replace(/\[your name\]/gi, name || '[Your name]');
+  return contact && name ? `${t}\n${contact}` : t;
+}

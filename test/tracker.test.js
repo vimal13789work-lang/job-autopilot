@@ -108,6 +108,7 @@ test('jobs page, job detail and home extras in the browser', async () => {
 
     // Home: interviews this week, learning widget, getting started can be hidden
     await page.goto(base);
+    await page.locator('#view').getByText('Interviews this week').waitFor();
     assert.match(await page.locator('#view').innerText(), /Interviews this week[\s\S]*Gamma[\s\S]*Learning[\s\S]*In progress: Docker: Get started/);
     await page.locator('.card', { hasText: 'Getting started' }).locator('button:has-text("Hide")').click();
     assert.strictEqual(await page.locator('text=Getting started').count(), 0);

@@ -664,3 +664,7 @@ p.also-on { margin: .25rem 0 .5rem; }
 .logo-pop .company-pop .chip { margin-left: .4rem; }
 .logo-pop:hover .company-pop, .logo-pop:focus .company-pop, .logo-pop:focus-within .company-pop, .logo-pop.open .company-pop { display: block; }
 .score.exp { background: color-mix(in srgb, #8250df 14%, transparent); color: #8250df; }
+.gemini-setup { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin: .5rem 0; }
+.gemini-setup ol { margin: .4rem 0; }
+.gemini-setup li { margin: .35rem 0; }
+.digest ol.picks { margin: .5rem 0 0; padding-left: 1.25rem; }

@@ -138,8 +138,8 @@ export function makePrepView(ctx) {
       body = [h('p', {}, 'To prepare with AI, sign in with your Google account first.'),
         h('button', { onclick: () => ctx.signIn() }, 'Sign in with Google')];
     } else if (!aiReady(ai())) {
-      body = [h('p', {}, `Signed in as ${ctx.state.cloud.email || ctx.state.cloud.name}. One more step: add a free AI key (Google Gemini or Groq).`),
-        h('a', { class: 'btn', href: '#settings' }, 'Add a free AI key')];
+      body = [h('p', {}, `Signed in as ${ctx.state.cloud.email || ctx.state.cloud.name}. One more step: turn on Gemini with your Google account.`),
+        ctx.geminiSetup(() => render())];
     } else {
       body = [h('p', {}, j ? `Questions for your tech stack and the ${j.title} role at ${j.company}, plus a company briefing.` : 'Questions for your tech stack and experience. Choose a job above to also get a company briefing.'),
         h('button', { disabled: !!ui.busy, onclick: () => run('aiprep', async () => {

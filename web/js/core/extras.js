@@ -143,3 +143,47 @@ export function jobSource(j) {
   const p = String(j?.publisher || '').toLowerCase();
   return JOB_SOURCES.find((s) => p.includes(s.toLowerCase())) || (p === 'manual' ? 'Manual' : 'Other');
 }
+
+// Career sites of large IT companies that run their own job pages (no open data feed), opened in a new
+// tab with the job title filled in where the site supports it. Their jobs also reach Naukri and LinkedIn.
+export const CAREER_SITES = [
+  { name: 'TCS', url: () => 'https://ibegin.tcs.com/iBegin/jobs/search' },
+  { name: 'Infosys', url: () => 'https://career.infosys.com/joblist' },
+  { name: 'Wipro', url: (k) => `https://careers.wipro.com/search/?q=${encodeURIComponent(k)}&locationsearch=India` },
+  { name: 'Accenture', url: (k) => `https://www.accenture.com/in-en/careers/jobsearch?jk=${encodeURIComponent(k)}&sb=1` },
+  { name: 'HCLTech', url: () => 'https://www.hcltech.com/careers/careers-in-india' },
+  { name: 'Tech Mahindra', url: () => 'https://careers.techmahindra.com/' },
+  { name: 'Capgemini', url: (k) => `https://www.capgemini.com/in-en/careers/join-capgemini/job-search/?search_term=${encodeURIComponent(k)}` },
+  { name: 'Cognizant', url: (k) => `https://careers.cognizant.com/global-en/jobs/?keyword=${encodeURIComponent(k)}&location=India` },
+  { name: 'LTIMindtree', url: () => 'https://www.ltimindtree.com/careers/' },
+  { name: 'Deloitte', url: () => 'https://apply.deloitte.com/careers/SearchJobs' },
+];
+export function careerSiteLinks(keyword) {
+  const k = String(keyword || '').trim().slice(0, 80);
+  return CAREER_SITES.map((c) => ({ name: c.name, url: c.url(k) }));
+}
+
+// LinkedIn people searches for the recruiters and the likely hiring manager of a job
+export function recruiterLinks(job) {
+  const c = String(job?.company || '').trim().slice(0, 80);
+  if (!c) return [];
+  const people = (q) => `https://www.linkedin.com/search/results/people/?${new URLSearchParams({ keywords: q })}`;
+  const role = String(job.title || '').replace(/\b(senior|sr\.?|junior|jr\.?|lead)\b/gi, '').replace(/\s+/g, ' ').trim();
+  return [
+    { label: `Recruiters at ${c}`, url: people(`${c} recruiter OR "talent acquisition"`) },
+    { label: `Hiring managers at ${c}`, url: people(`${c} ${/develop|engineer|program/i.test(role) ? 'engineering manager' : `${role} manager`}`) },
+  ];
+}
+
+// Morning digest: once a day after the chosen hour, the day's top jobs (not applied, not dismissed)
+export function digestDue(lastDay, now = new Date(), hour = 9) {
+  const today = now.toDateString();
+  return lastDay !== today && now.getHours() >= hour;
+}
+export function digestText(picks, siteUrl = 'https://jobs.privacy360.online/') {
+  return picks.map(({ job, rank }, i) => `${i + 1}. ${job.title} at ${job.company || 'company not shown'} (${job.location || 'location not shown'})\n   CV match ${job.score}% · Expectations match ${rank}%\n   ${job.url || ''}`).join('\n\n')
+    + `\n\nOpen Job Autopilot: ${siteUrl}`;
+}
+
+// A Gemini key copied from Google AI Studio
+export const looksLikeGeminiKey = (s) => /^AIza[\w-]{35}$/.test(String(s || '').trim());

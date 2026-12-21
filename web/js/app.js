@@ -3,7 +3,7 @@
 import { LocalDB, makeBackup, readBackup } from './db.js';
 import { parseCv } from './core/profile.js';
 import { scoreJob } from './core/match.js';
-import { tailorSuggestions, coverLetter } from './core/tailor.js';
+import { tailorSuggestions, coverLetter, tailoredCv } from './core/tailor.js';
 import { skillGap, weeklyStats, dueReminders, appliedOn } from './core/insights.js';
 import { PROVIDERS, jobKey, safeUrl } from './search.js';
 import { extractText, MAX_CV_BYTES } from './cv-reader.js';
@@ -31,13 +31,13 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
-import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES } from './core/extras.js';
+import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES, careerSiteLinks, recruiterLinks, digestDue, digestText, looksLikeGeminiKey } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
 import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
-import { AI_PROVIDERS, aiReady, askAI } from './core/ai.js';
+import { AI_PROVIDERS, aiReady, askAI, coverPrompt, cleanCover } from './core/ai.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
 // ---------- tiny DOM helper ----------
@@ -72,7 +72,7 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { linkedin: true, naukri: true, bigco: true, remotive: true, greenhouse: true, lever: true, jooble: true, careerjet: true, jsearch: true, adzuna: false }, boards: [], preferKinds: ['product'], applyMinScore: 70, companyKinds: {}, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
+    sources: { linkedin: true, naukri: true, bigco: true, remotive: true, greenhouse: true, lever: true, jooble: true, careerjet: true, jsearch: true, adzuna: false }, boards: [], preferKinds: ['product'], applyMinScore: 70, companyKinds: {}, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, dailyDigest: true, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
   },
   keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '', joobleKey: '', careerjetAffid: '' },
   prep: { history: [] },
@@ -145,6 +145,7 @@ function start() {
 
 function tick() {
   autoApprove();
+  morningDigest();
   autoArchive();
   notifyDue();
   notifyStudy();
@@ -166,6 +167,31 @@ function autoApprove() {
     j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'auto'; n++;
   }
   if (n) { save(); if (['jobs', 'home'].includes(route().name)) render(); }
+}
+
+// Morning digest: once a day after 9 AM, the 5 best open jobs (by Expectations match). Shown on Home,
+// sent as a notification when alerts are on, and can be emailed to yourself in one tap.
+function todaysTop() {
+  const open = jobs().filter((j) => ['new', 'shortlisted'].includes(j.status) && !j.archived);
+  return bestPicks(open, { minScore: 0, limit: 5, ...rankOpts() });
+}
+async function morningDigest() {
+  if (state.settings.dailyDigest === false || !digestDue(state.digestDay, new Date(), 9)) return;
+  const top = todaysTop();
+  if (!top.length) return;
+  state.digestDay = new Date().toDateString(); save();
+  if (!state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const body = top.slice(0, 3).map(({ job }) => `${job.title} · ${job.company || ''} (${job.score}%)`).join('\n');
+  try { const reg = await navigator.serviceWorker?.getRegistration?.(); reg ? await reg.showNotification('Your top jobs today', { body, tag: 'digest', icon: 'icons/icon-192.png', data: { url: './#jobs' } }) : new Notification('Your top jobs today', { body }); } catch { /* best effort */ }
+}
+function digestCard() {
+  const top = todaysTop();
+  if (!top.length) return null;
+  const to = state.profile?.email || '';
+  const mail = `mailto:${encodeURIComponent(to)}?${new URLSearchParams({ subject: `Top ${top.length} jobs for ${new Date().toDateString()}`, body: digestText(top) }).toString().replace(/\+/g, '%20')}`;
+  return h('div', { class: 'card digest' }, h('div', { class: 'bar' }, h('h3', {}, `Today's top ${top.length} jobs`), h('a', { class: 'btn ghost sm', href: mail }, 'Email this list to me')),
+    h('ol', { class: 'picks' }, top.map(({ job, rank }) => h('li', {}, h('a', { href: `#job/${encodeURIComponent(job.id)}` }, job.title), ` · ${job.company || 'Company not shown'} · CV match ${job.score}% · Expectations match ${rank}%`))),
+    h('p', { class: 'muted small' }, 'Updated every morning from the jobs on this device. With job alerts on, you also get it as a notification at 9 AM.'));
 }
 
 // Old closed, dismissed and untouched jobs move to the archive by themselves (Settings > Archive).
@@ -230,7 +256,7 @@ function route() {
 }
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 // Context for views that live in their own files (state is read live, it is replaced on unlock)
-const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
+const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, geminiSetup: (...a) => geminiSetup(...a), signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
 let viewPrepFn = null;
 const viewPrep = (arg) => (viewPrepFn ||= makePrepView(viewCtx))(arg);
 
@@ -458,6 +484,7 @@ function viewHome() {
   return [
     announcementBanner(),
     planBanner(),
+    digestCard(),
     h('div', { class: 'welcome' },
       h('div', { class: 'welcome-text' },
         h('h2', {}, `Hello${state.profile.name ? `, ${state.profile.name.split(' ')[0]}` : ''}`),
@@ -596,6 +623,7 @@ const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply']
 const jobsUi = { q: '', sort: 'best', view: 'list', source: 'all', kind: 'all' };
 const rankOpts = () => ({ preferKinds: state.settings.preferKinds || [], all: jobs(), overrides: state.settings.companyKinds || {} });
 const kindOf = (j) => companyKind(j, state.settings.companyKinds || {});
+const aiConf = () => ({ provider: state.settings.aiProvider || 'gemini', key: (state.keys.aiKey || '').trim(), model: state.settings.aiModel });
 const myYears = () => state.answers.totalYears ?? state.profile?.totalYears ?? null;
 function viewJobs(filter) {
   filter = FILTERS.some(([f]) => f === filter) ? filter : 'new';
@@ -764,10 +792,15 @@ function portalSearchCard() {
   const city = h('select', { 'aria-label': 'City' }, (cities.length ? cities : ['India']).map((c) => h('option', { value: c }, c)));
   const out = h('div', { class: 'row wrap portal-links' });
   const draw = () => out.replaceChildren(...portalSearchLinks(kw.value, city.value === 'India' ? '' : city.value, { years }).map((l) => link(l.url, `Open on ${l.portal} ↗`, `btn portal-${l.portal.toLowerCase()}`)));
-  kw.addEventListener('change', draw); city.addEventListener('change', draw); draw();
+  const careers = h('div', { class: 'row wrap portal-links' });
+  const drawCareers = () => careers.replaceChildren(...careerSiteLinks(kw.value).map((c) => link(c.url, `${c.name} ↗`, 'btn ghost sm')));
+  kw.addEventListener('change', () => { draw(); drawCareers(); }); city.addEventListener('change', draw); draw(); drawCareers();
   return h('div', { class: 'card portal-card' }, h('h3', {}, 'Search on Naukri, LinkedIn and Indeed'),
     h('p', { class: 'muted small' }, 'Opens the site in a new tab with your job title and city filled in. Found something good? Add it below with "Add a job manually" to track it here.'),
-    h('div', { class: 'row wrap' }, kw, city), out);
+    h('div', { class: 'row wrap' }, kw, city), out,
+    h('details', {}, h('summary', {}, 'Big IT companies\' own career sites (TCS, Infosys, Wipro, Accenture…)'),
+      h('p', { class: 'muted small' }, 'These companies run their own job pages with no open data feed, so they open in a new tab. Their jobs also come in through Naukri and LinkedIn.'),
+      careers));
 }
 
 // Saved searches: one tap to save what is typed in the job search box. New matching jobs are counted
@@ -954,7 +987,8 @@ function referralCard(j) {
       h('label', { class: 'f' }, h('span', {}, 'How you know them'), h('input', { value: r.via || '', maxlength: '80', placeholder: 'LinkedIn, ex-colleague, college…', oninput: (e) => upd('via', e.target.value.slice(0, 80)) })),
       h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: (e) => { upd('status', e.target.value); render(); } }, Object.entries(REFERRAL).map(([k, v]) => h('option', { value: k, selected: (r.status || 'ask') === k }, v))))),
     r.askedAt && h('div', { class: 'meta' }, `Asked ${fmtDay(r.askedAt)}`),
-    j.company && h('div', { class: 'row wrap' }, link(`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(j.company)}`, `Find people at ${j.company}`, 'btn ghost sm')));
+    j.company && h('div', { class: 'row wrap' }, link(`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(j.company)}`, `Find people at ${j.company}`, 'btn ghost sm'),
+      ...recruiterLinks(j).map((r) => link(r.url, r.label, 'btn ghost sm'))));
 }
 
 function viewJob(id) {
@@ -1037,14 +1071,24 @@ function viewJob(id) {
           : 'no course listed yet'))),
       h('button', { class: 'ghost sm', onclick: () => { hub.tab = 'interview'; hub.iq = ''; go('#hub'); } }, 'Practise interview questions')),
     companyAboutCard(j),
-    h('div', { class: 'card' }, h('h3', {}, 'Tailor your CV for this job'),
+    h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, 'Tailor your CV for this job'), state.profile && h('button', { class: 'sm', onclick: () => printCv(state.profile, j) }, 'Download CV tailored for this job (PDF)')),
       h('div', { class: 'meter' }, h('div', { class: 'meter-fill', style: null, 'data-pct': t.coverage }), h('span', {}, `${t.coverage}% of the skills this job asks for are in your CV`)),
       h('ul', { class: 'list tips' }, t.suggestions.map((sg) => h('li', { class: `tip ${sg.type}` }, sg.text)))),
     j.status === 'offer' && offerEditor(j),
     messagesCard(j),
     h('div', { class: 'card' }, h('div', { class: 'bar' }, h('h3', {}, 'Cover letter'), tone),
       letter, h('div', { class: 'row' }, h('button', { class: 'ghost', onclick: async () => { try { await navigator.clipboard.writeText(letter.value); toast('Copied'); } catch { letter.select(); toast('Press Ctrl+C to copy'); } } }, 'Copy'),
-        h('button', { class: 'ghost', onclick: () => { letter.value = coverLetter(j, state.profile, state.answers, { tone: tone.value }); j.coverLetter = letter.value; save(); } }, 'Regenerate'))),
+        h('button', { class: 'ghost', onclick: () => { letter.value = coverLetter(j, state.profile, state.answers, { tone: tone.value }); j.coverLetter = letter.value; save(); } }, 'Regenerate'),
+        aiReady(aiConf()) && h('button', { class: 'ghost', onclick: async (e) => {
+          e.target.disabled = true; const was = e.target.textContent; e.target.textContent = 'Writing…';
+          try {
+            const [sys, user] = coverPrompt({ job: j, profile: state.profile || {}, tone: tone.value });
+            const text = cleanCover(await askAI(aiConf(), sys, user), state.profile || {}, state.answers);
+            if (!text) throw new Error('The AI returned an empty letter. Try again.');
+            letter.value = text; j.coverLetter = text; save(); toast('Cover letter written with AI. Read it before sending.');
+          } catch (err) { toast(err.message); } finally { e.target.disabled = false; e.target.textContent = was; }
+        } }, '✦ Write with AI')),
+      h('p', { class: 'muted small' }, 'With AI, only the job listing, your tech stack and years of experience are sent. Your name and contact details are filled in here, on this device.')),
     h('div', { class: 'card' }, h('h3', {}, 'Interview & reminders'),
       h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, 'Interview'), interview), h('label', { class: 'f' }, h('span', {}, 'Remind me on'), remind)),
       remindNote,
@@ -1760,17 +1804,18 @@ function viewCv() {
 
 // One-page CV made automatically from the extracted profile. Uses the browser's own "Save as PDF",
 // so nothing leaves the device.
-function printCv(p) {
+function printCv(p, job = null) {
   const a = state.answers;
-  const head = [p.titles?.[0], Number.isFinite(p.totalYears) && p.totalYears > 0 ? `${p.totalYears} years of experience` : null].filter(Boolean).join(' · ');
+  const tc = job ? tailoredCv(job, p, state.cvText) : null;
+  const head = tc ? tc.headline : [p.titles?.[0], Number.isFinite(p.totalYears) && p.totalYears > 0 ? `${p.totalYears} years of experience` : null].filter(Boolean).join(' · ');
   const contact = [p.email, p.phone || a.phone, p.city, p.linkedin || a.linkedin, p.github || a.portfolio].filter(Boolean);
   const sec = (title, ...kids) => (kids.flat().filter(Boolean).length ? h('section', {}, h('h2', {}, title), ...kids) : null);
-  const summary = String(a.strengths || '').trim() || (p.skills?.length ? `${p.titles?.[0] || 'Professional'}${Number.isFinite(p.totalYears) && p.totalYears > 0 ? ` with ${p.totalYears} years of experience` : ''}, skilled in ${p.skills.slice(0, 6).join(', ')}.` : '');
+  const summary = tc ? tc.summary : String(a.strengths || '').trim() || (p.skills?.length ? `${p.titles?.[0] || 'Professional'}${Number.isFinite(p.totalYears) && p.totalYears > 0 ? ` with ${p.totalYears} years of experience` : ''}, skilled in ${p.skills.slice(0, 6).join(', ')}.` : '');
   const page = h('div', { id: 'print-cv' },
     h('h1', {}, p.name || 'Your name'), head && h('div', { class: 'pc-head' }, head),
     h('div', { class: 'pc-contact' }, contact.join('  |  ')),
     sec('Summary', summary && h('p', {}, summary)),
-    sec('Skills', p.skills?.length && h('p', {}, p.skills.join(' · '))),
+    sec('Skills', (tc ? tc.skills : p.skills)?.length && h('p', {}, (tc ? tc.skills : p.skills).join(' · '))),
     sec('Experience', p.titles?.length && h('p', {}, `Roles: ${p.titles.join(', ')}`), p.companies?.length && h('p', {}, `Companies: ${p.companies.join(', ')}`)),
     sec('Education', p.education?.length && h('p', {}, p.education.join(', '))),
     sec('Certifications', p.certifications?.length && h('ul', {}, p.certifications.map((c) => h('li', {}, c)))),
@@ -1936,6 +1981,28 @@ function viewSettings() {
 }
 
 // Optional free AI (Gemini or Groq) for interview questions, answer feedback and company briefings
+// Turn on Gemini in two steps: open Google AI Studio's key page, copy the key, press "Paste my key".
+// The key is checked, saved on this device only, and tested. (A Google sign-in alone cannot create a key.)
+function geminiSetup(onDone) {
+  const status = h('span', { class: 'small muted', role: 'status' });
+  const manual = h('input', { type: 'password', placeholder: 'Or paste the key here', autocomplete: 'off', 'aria-label': 'Gemini key', class: 'grow' });
+  const useKey = async (raw) => {
+    const key = String(raw || '').trim();
+    if (!looksLikeGeminiKey(key)) { status.textContent = 'That does not look like a Gemini key (it starts with "AIza"). Copy it again from AI Studio.'; return; }
+    state.keys.aiKey = key; state.settings.aiProvider = 'gemini'; state.settings.aiModel = ''; save();
+    status.textContent = 'Saved. Testing…';
+    try { await askAI(aiConf(), 'Reply only with JSON.', 'Reply with {"ok":true}'); toast('Gemini is on'); status.textContent = 'Gemini is on.'; onDone?.(); } catch (e) { status.textContent = `Saved, but the test failed: ${e.message}`; }
+  };
+  return h('div', { class: 'gemini-setup' },
+    h('b', {}, 'Turn on Gemini (free) in 2 steps'),
+    h('ol', { class: 'list' },
+      h('li', {}, link('https://aistudio.google.com/apikey', 'Open Google AI Studio', 'btn sm'), ' Sign in with your Google account, press "Create API key" and copy it.'),
+      h('li', {}, h('button', { class: 'sm', onclick: async () => {
+        try { await useKey(await navigator.clipboard.readText()); } catch { status.textContent = 'Could not read the clipboard. Paste the key in the box instead.'; manual.focus(); }
+      } }, 'Paste my key'), ' ', manual, h('button', { class: 'ghost sm', onclick: () => useKey(manual.value) }, 'Save'))),
+    status);
+}
+
 function aiCard(s, k, txt) {
   const models = h('select', { 'aria-label': 'AI model', onchange: (e) => { s.aiModel = e.target.value; } });
   const fill = () => models.replaceChildren(...AI_PROVIDERS[s.aiProvider || 'gemini'].models.map((m, i) => h('option', { value: m, selected: s.aiModel ? s.aiModel === m : i === 0 }, i === 0 ? `${m} (recommended)` : m)));
@@ -1949,6 +2016,7 @@ function aiCard(s, k, txt) {
       h('label', { class: 'f' }, h('span', {}, 'AI service'), h('select', { 'aria-label': 'AI service', onchange: (e) => { s.aiProvider = e.target.value; s.aiModel = ''; fill(); drawLink(); } },
         Object.entries(AI_PROVIDERS).map(([id, p]) => h('option', { value: id, selected: (s.aiProvider || 'gemini') === id }, p.label)))),
       h('label', { class: 'f' }, h('span', {}, 'Model'), models)),
+    geminiSetup(() => render()),
     txt(k, 'aiKey', 'AI key', { type: 'password', autocomplete: 'off', 'aria-label': 'AI key' }), keyLink,
     h('p', { class: 'small muted' }, 'For interview questions the AI gets only your tech stack (skills) and years of experience. Your CV, name, phone, email, college and employers are never sent.'),
     h('div', { class: 'row' }, h('button', { class: 'ghost sm', onclick: async (e) => {

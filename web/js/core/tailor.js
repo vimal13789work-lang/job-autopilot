@@ -58,3 +58,21 @@ export function coverLetter(job, profile, answers = {}, { tone = 'formal' } = {}
     + `In my recent work I have focused on delivering reliable, maintainable solutions, collaborating closely with stakeholders, and taking ownership from design to production. I would bring the same approach to ${company}.\n\n`
     + `I would welcome the opportunity to discuss how my experience can contribute to your team.${notice}\n\nKind regards,\n${name}${answers.phone ? `\n${answers.phone}` : ''}${profile?.email ? `\n${profile.email}` : ''}`;
 }
+
+// A CV tailored for one job, built only from what the CV already says: the target role in the headline,
+// a summary that leads with the skills this job asks for, and the skills list reordered so those come
+// first (using the job's own wording for the same skill). Nothing the CV does not contain is added.
+export function tailoredCv(job, profile = {}, cvText = '') {
+  const jd = `${job.title} ${job.description || ''}`;
+  const jobSkills = findSkills(jd);
+  const mine = profile.skills || [];
+  const matched = jobSkills.filter((s) => mine.includes(s));
+  const wording = (s) => aliasesIn(s, jd).find((t) => t.toLowerCase() !== s.toLowerCase() && !aliasesIn(s, cvText).includes(t));
+  const skills = [...matched, ...mine.filter((s) => !matched.includes(s))].map((s) => { const w = matched.includes(s) && wording(s); return w ? `${s} (${w})` : s; });
+  const years = Number.isFinite(profile.totalYears) && profile.totalYears > 0 ? profile.totalYears : null;
+  const role = profile.titles?.[0] || 'Professional';
+  const lead = matched.slice(0, 5);
+  const summary = `${role}${years ? ` with ${years} years of experience` : ''}${lead.length ? `, with hands-on work in ${listText(lead)}` : ''}. Applying for the ${job.title} role${job.company ? ` at ${job.company}` : ''}.`;
+  return { headline: [role, job.title && job.title.toLowerCase() !== role.toLowerCase() ? `Target role: ${job.title}` : null, years ? `${years} years of experience` : null].filter(Boolean).join(' · '),
+    summary, skills, matched, gaps: jobSkills.filter((s) => !mine.includes(s)) };
+}
