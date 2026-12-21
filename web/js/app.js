@@ -31,11 +31,12 @@ import {
 } from './core/hub.js';
 import { MESSAGE_KINDS, draftMessage, mailtoLink, OFFER_FIELDS, compareOffers, sanitizeOffer, offerTotal, firstYear, inr, lakh, noReply, ANSWER_FIELDS, answerBankText } from './core/messages.js';
 import { globalSearch, profileStrength } from './core/search.js';
-import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES, careerSiteLinks, recruiterLinks, digestDue, digestText, looksLikeGeminiKey } from './core/extras.js';
+import { hiddenReason, icsEvent, funnel, staleDays, portalSearchLinks, jobSource, JOB_SOURCES, careerSiteLinks, recruiterLinks, digestDue, digestText, looksLikeGeminiKey } from './core/extras.js';
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
 import { makeCvTemplatesView } from './cv-templates-view.js';
+import { atsCheck } from './core/ats.js';
 import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
 import { AI_PROVIDERS, aiReady, askAI, coverPrompt, cleanCover } from './core/ai.js';
@@ -168,6 +169,31 @@ function autoApprove() {
     j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'auto'; n++;
   }
   if (n) { save(); if (['jobs', 'home'].includes(route().name)) render(); }
+}
+
+// ATS check for one job: score out of 100, skills and keywords the CV is missing, and format problems.
+// "I have this" adds a skill to the profile (and the CV templates and tailored CV) in one tap.
+function atsCard(j) {
+  if (!state.cvText || !(j.description || '').trim()) return null;
+  const r = atsCheck(j, state.profile || {}, state.cvText);
+  const cls = r.score >= 75 ? 'hi' : r.score >= 55 ? 'mid' : 'lo';
+  const addSkill = (sk) => {
+    if (!state.profile.skills.includes(sk)) state.profile.skills.push(sk);
+    if (state.cvEdits && !state.cvEdits.skills.includes(sk)) state.cvEdits.skills.push(sk);
+    rescore(); save(); render(); toast(`${sk} added to your skills. It now shows in your tailored CV and CV templates.`);
+  };
+  return h('div', { class: 'card ats-card' },
+    h('div', { class: 'bar' }, h('h3', {}, 'ATS check'), h('span', { class: `score ${cls}`, title: 'How well your CV fits this job for applicant tracking systems' }, `ATS score ${r.score}/100`)),
+    h('div', { class: 'meter' }, h('div', { class: 'meter-fill', 'data-pct': r.score }), h('span', {}, r.verdict)),
+    h('p', { class: 'muted small' }, `Skills ${r.parts.skills}/55 · keywords ${r.parts.keywords}/20 · job title ${r.parts.title}/10 · format ${r.parts.format}/15`),
+    r.matched.length > 0 && h('div', {}, h('div', { class: 'small muted' }, 'In your CV'), h('div', { class: 'chips' }, r.matched.map((m) => h('span', { class: 'chip ok' }, `✓ ${m}`)))),
+    r.missingSkills.length > 0 && h('div', {}, h('div', { class: 'small muted' }, 'Skills this job asks for that your CV does not show. Add only the ones you really have:'),
+      h('div', { class: 'chips' }, r.missingSkills.map((m) => h('span', { class: 'chip miss' }, m, ' ', h('button', { class: 'ghost sm', onclick: () => addSkill(m), 'aria-label': `I have ${m}: add it to my CV` }, 'I have this'))))),
+    r.missingKeywords.length > 0 && h('div', {}, h('div', { class: 'small muted' }, 'Words the job repeats that your CV does not use (add them in your own words where true):'),
+      h('div', { class: 'chips' }, r.missingKeywords.map((a) => h('span', { class: 'chip ats', title: `Appears ${a.count} times in the description` }, `${a.word} ×${a.count}`)))),
+    !r.titleHit && h('p', { class: 'small why' }, `Your CV does not mention the role "${j.title}". If it fits your experience, use it in your summary or title line.`),
+    r.issues.length > 0 && h('div', {}, h('div', { class: 'small muted' }, 'Format problems ATS software trips on:'), h('ul', { class: 'list' }, r.issues.map((x) => h('li', {}, x)))),
+    h('div', { class: 'row wrap' }, h('button', { class: 'sm', onclick: () => printCv(state.profile, j) }, 'Download CV tailored for this job (PDF)'), h('a', { class: 'btn ghost sm', href: '#cvt' }, 'Pick a CV template')));
 }
 
 // Morning digest: once a day after 9 AM, the 5 best open jobs (by Expectations match). Shown on Home,
@@ -1016,7 +1042,6 @@ function viewJob(id) {
   const sal = salaryRange(j.salary);
   const sim = similarJobs(j, jobs());
   const before = companyHistory(jobs(), j);
-  const ats = state.cvText && j.description ? atsKeywords(j.description, state.cvText) : [];
   const addToCalendar = (kind) => {
     const at = kind === 'interview' ? j.interviewAt : j.remindAt;
     if (!at) return toast(kind === 'interview' ? 'Set the interview date first' : 'Set the reminder date first');
@@ -1064,9 +1089,7 @@ function viewJob(id) {
     sim.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Similar jobs in your list'),
       h('ul', { class: 'list' }, sim.map((x) => h('li', {}, companyLogo(x.company, 'sm'), h('a', { href: `#job/${encodeURIComponent(x.id)}` }, x.title), h('span', { class: 'muted small' }, `${x.company || ''} · ${x.score}%`))))),
     j.company && companyMini(viewCtx, j),
-    ats.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'ATS keyword check'),
-      h('p', { class: 'muted small' }, 'Words this job description repeats that your CV does not contain. Many companies filter CVs by keywords: add the ones that are true for you, in your own words.'),
-      h('div', { class: 'chips' }, ats.map((a) => h('span', { class: 'chip ats', title: `Appears ${a.count} times in the description` }, `${a.word} ×${a.count}`)))),
+    atsCard(j),
     learn.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Close the gaps for this job'),
       h('ul', { class: 'list' }, learn.map(({ skill, course }) => h('li', {}, h('b', {}, skill), ': ',
         course ? [link(course.url, course.title), ` (${course.cost === 'free' ? 'free' : 'paid'}${course.hours ? `, ~${course.hours} h` : ''}) `,

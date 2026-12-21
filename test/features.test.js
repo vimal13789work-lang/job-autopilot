@@ -46,3 +46,21 @@ test('recruiter links, career sites, digest timing and Gemini key format', async
   assert.ok(X.looksLikeGeminiKey('AIza' + 'a'.repeat(35)));
   assert.ok(!X.looksLikeGeminiKey('gsk_' + 'a'.repeat(40)));
 });
+
+test('ATS check: score, missing skills and keywords, format problems', async () => {
+  const { atsCheck, formatIssues } = await imp('web/js/core/ats.js');
+  const cv = `Vimal Kumar\nvimal@example.com | +91 98765 43210\nSUMMARY\nSenior .NET Developer.\nSKILLS\nC#, .NET, Azure, SQL Server\nEXPERIENCE\nSenior .NET Developer | Contoso | 2020 - Present\n- Cut hosting cost by 30% moving 40 services to Azure\nEDUCATION\nB.Tech ${'built APIs and services for payments '.repeat(40)}`;
+  const profile = { skills: ['C#', '.NET', 'Azure', 'SQL Server'], totalYears: 9 };
+  const good = atsCheck({ title: 'Senior .NET Developer', description: 'C# .NET Azure SQL Server developer. Azure DevOps pipelines. Azure DevOps.' }, profile, cv);
+  const weak = atsCheck({ title: 'Java Backend Engineer', description: 'Java Spring Boot Kafka Kubernetes. Kafka streaming. Spring Boot microservices. Kafka.' }, profile, cv);
+  assert.ok(good.score > weak.score, `${good.score} > ${weak.score}`);
+  assert.ok(good.score >= 75, `good ${good.score}`);
+  assert.ok(weak.missingSkills.includes('Java'), JSON.stringify(weak.missingSkills));
+  assert.ok([...weak.missingSkills, ...weak.missingKeywords.map((k) => k.word)].some((x) => /kafka/i.test(x)), 'Kafka flagged as a skill or keyword');
+  assert.ok(good.titleHit && !weak.titleHit);
+  assert.deepStrictEqual(good.issues, []);
+  const issues = formatIssues('Name\nShort cv', {});
+  assert.ok(issues.some((x) => /very short/.test(x)) && issues.some((x) => /No email/.test(x)) && issues.some((x) => /"Experience" heading/.test(x)));
+  const cols = Array.from({ length: 12 }, () => 'Senior Engineer at Contoso        Skills: C#, Azure, SQL').join('\n');
+  assert.ok(formatIssues(cols, {}).some((x) => /two columns or tables/.test(x)));
+});

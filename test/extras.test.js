@@ -104,7 +104,10 @@ test('the new job tools in the browser', async () => {
     assert.strictEqual(await page.evaluate(() => window.__ja.state.jobs.a.status), 'dismissed');
 
     await page.goto(`${base}#job/a`);
-    assert.match(await page.locator('.card', { hasText: 'ATS keyword check' }).innerText(), /terraform ×3[\s\S]*azure functions ×2/);
+    const atsText = await page.locator('.ats-card').innerText();
+    assert.match(atsText, /ATS score \d+\/100/);
+    assert.match(atsText, /terraform/i);
+    assert.match(atsText, /azure functions/i);
     assert.match(await page.locator('.card', { hasText: 'About Acme' }).innerText(), /Prepare and mock interview/);
     await page.click('a:has-text("Prepare and mock interview")');
     await page.waitForSelector('.company-card');

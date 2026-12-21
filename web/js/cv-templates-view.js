@@ -1,6 +1,7 @@
 // CV templates page (#cvt): pick a template, your CV data fills in by itself, then View or Download as PDF.
 // A details form, prefilled from the uploaded CV, asks only for what is missing. Everything stays on the device.
 import { cvDocument, cvGaps, CV_TEMPLATES, CV_FIELDS, sectionOrder, sectionTitle, templateStyle, fitOnePage } from './core/cvdoc.js';
+import { buildDocx } from './core/docx.js';
 
 export function makeCvTemplatesView(ctx) {
   const { h, toast, save, render, go } = ctx;
@@ -62,6 +63,22 @@ export function makeCvTemplatesView(ctx) {
     setTimeout(() => window.print(), 50);
   }
 
+  // Editable Word file in the same section order, headings and colour (one column, so ATS-safe)
+  function downloadWord(id) {
+    const meta = CV_TEMPLATES.find((x) => x.id === id) || CV_TEMPLATES[0];
+    const full = doc();
+    const d = meta.pages === 1 ? fitOnePage(full) : full;
+    const order = meta.style === 'sidebar' ? ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'achievements', 'languages'] : sectionOrder(id);
+    const titles = Object.fromEntries(order.map((k) => [k, sectionTitle(id, k)]));
+    const blob = new Blob([buildDocx(d, { order, titles, accent: ui.accent })], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(d.name || 'CV').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '_') || 'CV'}_${meta.name.replace(/[^\w]+/g, '_')}.docx`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Word file downloaded. Open it in Word or Google Docs to edit.');
+  }
+
   // ---------- Details form: prefilled from the CV, asks for what is missing ----------
   function detailsCard(d) {
     const gaps = cvGaps(d);
@@ -111,7 +128,7 @@ export function makeCvTemplatesView(ctx) {
     const t = CV_TEMPLATES.find((x) => x.id === ui.tpl) || CV_TEMPLATES[0];
     const viewer = ui.viewing && h('div', { class: 'cv-viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${t.name} CV preview`, onclick: (e) => { if (e.target.classList.contains('cv-viewer')) { ui.viewing = false; render(); } } },
       h('div', { class: 'cv-viewer-bar' }, h('b', {}, t.name), h('span', { class: 'grow' }),
-        h('button', { onclick: () => download(t.id) }, 'Download PDF'), h('button', { class: 'ghost', onclick: () => { ui.viewing = false; render(); } }, 'Close')),
+        h('button', { onclick: () => download(t.id) }, 'Download PDF'), h('button', { onclick: () => downloadWord(t.id) }, 'Download Word'), h('button', { class: 'ghost', onclick: () => { ui.viewing = false; render(); } }, 'Close')),
       !t.ats && h('p', { class: 'banner warn small cv-viewer-note' }, 'Two-column layouts can be read in the wrong order by job-portal software (ATS). Use this one when you email your CV to a person.'),
       h('div', { class: 'cv-paper big' }, renderCv(d, t.id, ui.accent)));
     if (viewer) setTimeout(() => document.querySelector('.cv-viewer .cv-viewer-bar button:last-child')?.focus(), 0);
@@ -129,7 +146,8 @@ export function makeCvTemplatesView(ctx) {
           // View and Download right on each template tile
           h('div', { class: 'tpl-overlay' },
             h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; ui.viewing = true; render(); } }, 'View'),
-            h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; download(x.id); } }, 'Download PDF'))),
+            h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; download(x.id); } }, 'PDF'),
+            h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; downloadWord(x.id); } }, 'Word'))),
         h('div', { class: 'tpl-name' }, x.name, x.best && h('span', { class: 'chip ok' }, 'Most recommended'), h('span', { class: 'chip' }, x.pages === 1 ? 'Single page' : 'Multi-page'), x.field !== 'any' && h('span', { class: 'chip' }, CV_FIELDS[x.field]), !x.ats && h('span', { class: 'chip warn' }, 'Not ATS-safe')),
         h('div', { class: 'tpl-about small muted' }, x.about))))),
       detailsCard(d),

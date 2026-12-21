@@ -107,9 +107,16 @@ test('CV templates page in the browser', async () => {
 
     // Download: the print copy holds only the CV
     await page.evaluate(() => { window.print = () => { window.__printed = document.getElementById('print-cvdoc')?.innerText || ''; }; });
-    await page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'Download PDF' }).click();
+    await page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'PDF', exact: true }).click();
     await page.waitForFunction(() => window.__printed);
     assert.match(await page.evaluate(() => window.__printed), /Vimal Kumar/);
+
+    // Word: an editable .docx file
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'Word', exact: true }).click()]);
+    assert.match(dl.suggestedFilename(), /^Vimal_Kumar_Fresher_education_first\.docx$/);
+    const bytes = require('node:fs').readFileSync(await dl.path());
+    assert.strictEqual(bytes.subarray(0, 2).toString(), 'PK', 'a ZIP (docx) file');
+    assert.ok(bytes.includes(Buffer.from('word/document.xml')));
 
     // Details: LinkedIn is asked for; adding it fills every template and is saved
     assert.match(await page.locator('.cv-details').innerText(), /LinkedIn profile link/);
@@ -120,4 +127,19 @@ test('CV templates page in the browser', async () => {
     assert.ok(!/LinkedIn profile link/.test(await page.locator('.cv-details').innerText()));
     assert.deepStrictEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
+});
+
+test('Word file: valid package with the CV text in order', async () => {
+  const D = await import(path.join(__dirname, '..', 'web/js/core/docx.js'));
+  const C = await import(path.join(__dirname, '..', 'web/js/core/cvdoc.js'));
+  assert.strictEqual(D.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  const d = C.cvDocument({ name: 'A & B <Test>', email: 'a@b.in', skills: ['C#'] }, CV);
+  const xml = D.cvDocumentXml(d, { order: C.sectionOrder('it-fullstack'), titles: { skills: 'Tech stack' }, accent: '#0f766e' });
+  assert.ok(xml.includes('A &amp; B &lt;Test&gt;'), 'text is escaped');
+  assert.ok(xml.indexOf('Tech stack') < xml.indexOf('>Experience<') && xml.indexOf('>Experience<') < xml.indexOf('>Education<'), 'template order kept');
+  assert.ok(xml.includes('w:color="0F766E"'));
+  const zip = D.buildDocx(d, {});
+  const buf = Buffer.from(zip);
+  assert.strictEqual(buf.readUInt32LE(buf.length - 22), 0x06054b50, 'end of central directory');
+  assert.strictEqual(buf.readUInt16LE(buf.length - 12), 6, 'six parts');
 });
