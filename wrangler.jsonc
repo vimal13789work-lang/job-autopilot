@@ -11,6 +11,17 @@
     "OWNER_EMAIL": "vimal13789.work@gmail.com",
     "SENDER_EMAIL": "alerts@privacy360.online"
   },
+  // Daily Telegram jobs turn on when the secret TELEGRAM_BOT_TOKEN is set in Cloudflare
+  // (Worker → Settings → Variables and Secrets). Keep dashboard variables on deploy.
+  "keep_vars": true,
+  // Telegram subscriptions (chat id, job titles, cities, skills) live in this Durable Object.
+  // SQLite-backed Durable Objects are on the free plan and need no ID: deploy creates it.
+  "durable_objects": {
+    "bindings": [{ "name": "TG", "class_name": "TelegramStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TelegramStore"] }],
+  // Every morning at 8:45 India time (03:15 UTC): search and send Telegram jobs.
+  "triggers": { "crons": ["15 3 * * *"] },
   // Owner email alerts for new plan requests (Email Routing is on for privacy360.online and the
   // owner address is verified). The binding can only send to this one address.
   "send_email": [

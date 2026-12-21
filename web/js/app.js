@@ -23,6 +23,7 @@ if (authReturn) history.replaceState(null, '', `${location.pathname}${location.s
 import { rankCourses, filterCourses, CREDENTIAL_LABEL } from './core/courses.js';
 import { PATHS } from './data/paths.js';
 import { INTERVIEW, GENERAL, ASK_THEM, HR_ROUND } from './data/interview.js';
+import { cvQuestions } from './core/prep.js';
 import {
   hubDefaults, courseFilter, sortCourses, providers, courseSkills, makeCustomCourse, finishEstimate, targetStatus, compareRows, shareText,
   pathEta, arrangePaths, totalMinutes, daysStudied, longestStreak, weekSummary, heatmap, addCourseMinutes, timerMinutes, achievements,
@@ -37,6 +38,7 @@ import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './co
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
 import { makeCvTemplatesView } from './cv-templates-view.js';
 import { atsCheck } from './core/ats.js';
+import { jobSummary as jobAtGlance, noticeFit, autofillValues, autofillBookmarklet, prepPackDue } from './core/jobfacts.js';
 import { ghostInfo, applyEarly, salaryAsk, institutions, referralLinks, cvVersionStats, cvForApply, savedJobFromParams, bookmarkletCode } from './core/more.js';
 import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
@@ -152,6 +154,7 @@ function tick() {
   autoArchive();
   notifyDue();
   notifyStudy();
+  notifyPrepPacks();
   autoCheck();
 }
 
@@ -245,7 +248,11 @@ function saveAnywhereCard() {
     h('p', { class: 'small' }, 'Found a job on Naukri, LinkedIn or a company site that is not in your list? Save it in one tap; it is scored against your CV and joins the same list.'),
     h('ol', { class: 'list small' },
       h('li', {}, 'On a computer: drag this button to your bookmarks bar: ', bm, '. On a job page, press it. Select the job text first if the page is long.'),
-      h('li', {}, 'On an Android phone: install this site (browser menu → Install app or Add to Home screen). Then, on any job page, tap Share → Job Autopilot.')));
+      h('li', {}, 'On an Android phone: install this site (browser menu → Install app or Add to Home screen). Then, on any job page, tap Share → Job Autopilot.')),
+    h('h4', {}, 'Fill application forms in one tap'),
+    h('p', { class: 'small' }, 'Drag this to your bookmarks bar too: ', h('a', { class: 'btn bookmarklet', href: autofillBookmarklet(autofillValues(state.profile || {}, state.answers)), onclick: (e) => { e.preventDefault(); toast('Drag this button to your bookmarks bar, then press it on an application form'); } }, '✎ Fill application form'),
+      '. On a company career site\'s form (Workday, Greenhouse, Lever and others), press it: your name, email, phone, city, LinkedIn, experience, notice period and CTC are filled in. It never submits; check and submit yourself.'),
+    h('p', { class: 'small muted' }, 'Your details are saved inside this bookmark in your own browser only. If you change your details, drag the button again.'));
 }
 
 // Remember which CV was downloaded last, so the job marked applied next records which CV it got
@@ -253,6 +260,98 @@ function noteCv(name, jobId = null) {
   state.lastCvDownload = { name, at: new Date().toISOString(), jobId };
   state.cvNames = [...new Set([...(state.cvNames || []), name])].slice(-40);
   save();
+}
+
+// ---------- Interview prep pack ----------
+// The day before an interview: a notification, and one page with everything for that interview
+async function notifyPrepPacks() {
+  const due = jobs().filter((j) => prepPackDue(j));
+  if (!due.length) return;
+  for (const j of due) j.prepPackSentFor = j.interviewAt;
+  save();
+  if (!state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
+  for (const j of due.slice(0, 3)) {
+    const body = `${j.title} at ${j.company}, ${fmtDate(j.interviewAt)}. Your prep pack is ready: company, questions, ATS check and what to say about CTC.`;
+    try { const reg = await navigator.serviceWorker?.getRegistration?.(); reg ? await reg.showNotification('Interview tomorrow', { body, tag: `pack-${j.id}`, icon: 'icons/icon-192.png', data: { url: `./#pack/${encodeURIComponent(j.id)}` } }) : new Notification('Interview tomorrow', { body }); } catch { /* best effort */ }
+  }
+}
+function viewPrepPack(id) {
+  const j = state.jobs[id];
+  if (!j) return h('div', { class: 'empty' }, h('h2', {}, 'Job not found'), h('a', { class: 'btn', href: '#jobs' }, 'Go to jobs'));
+  const glance = jobAtGlance(j, { years: myYears(), noticeDays: state.answers.noticePeriodDays, mySkills: state.profile?.skills || [] });
+  const qs = state.profile ? cvQuestions(state.profile, state.cvText, { job: j, interview: INTERVIEW, general: GENERAL, hr: HR_ROUND, round: 'mixed', practised: {}, n: 10 }) : [];
+  const ai = j.aiCompany;
+  return [
+    h('a', { href: `#job/${encodeURIComponent(j.id)}`, class: 'back' }, '← Job'),
+    h('div', { class: 'card' }, h('h2', {}, `Interview prep: ${j.title}`), h('div', { class: 'company' }, j.company),
+      j.interviewAt && h('p', {}, h('b', {}, `Interview: ${fmtDate(j.interviewAt)}`)),
+      h('div', { class: 'row wrap' }, h('button', { class: 'ghost sm', onclick: () => window.print() }, 'Print or save as PDF'), h('a', { class: 'btn sm', href: `#prep/${encodeURIComponent(j.id)}` }, 'Practise a mock interview'))),
+    h('div', { class: 'card glance' }, h('h3', {}, 'The job at a glance'), h('dl', {}, glance.lines.flatMap((x) => [h('dt', {}, x.k), h('dd', {}, x.v)]))),
+    companyAboutCard(j),
+    ai?.about && h('div', { class: 'card' }, h('h3', {}, 'Company briefing'), h('p', {}, ai.about), ai.process?.length && h('ul', { class: 'list' }, ai.process.map((x) => h('li', {}, x)))),
+    qs.length > 0 && h('div', { class: 'card' }, h('h3', {}, 'Likely questions'), h('ol', { class: 'list' }, qs.map((q) => h('li', {}, q.q, q.cover && h('div', { class: 'small muted' }, `Cover: ${q.cover}`))))),
+    h('div', { class: 'card' }, h('h3', {}, 'Questions to ask them'), h('ul', { class: 'list' }, ASK_THEM.slice(0, 5).map((x) => h('li', {}, typeof x === 'string' ? x : x.q)))),
+    atsCard(j),
+    j.notes && h('div', { class: 'card' }, h('h3', {}, 'Your notes'), h('p', { class: 'pre' }, j.notes)),
+  ];
+}
+
+// ---------- Layoff news ----------
+// Headlines from the last 6 months that mention the company and layoffs (GDELT, via /api/news),
+// kept on this device for 7 days. Matched by name only, so it can be wrong.
+const newsLoading = new Set();
+function layoffNews(company, onDone) {
+  const ck = companyKey(company);
+  if (!ck) return null;
+  const cache = (state.newsCache ||= {});
+  const e = cache[ck];
+  if ((!e || Date.now() - Date.parse(e.at) > 7 * 864e5) && !newsLoading.has(ck) && navigator.onLine !== false) {
+    newsLoading.add(ck);
+    fetch(`/api/news?company=${encodeURIComponent(company)}`, { credentials: 'omit', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) { cache[ck] = { at: new Date().toISOString(), articles: b.articles || [] }; save(); onDone?.(); } })
+      .catch(() => {}).finally(() => newsLoading.delete(ck));
+  }
+  return e?.articles || null;
+}
+function layoffBox(j) {
+  const arts = layoffNews(j.company, () => { if (route().name === 'job') render(); });
+  if (!arts?.length) return null;
+  return h('div', { class: 'banner warn layoffs' }, h('b', {}, `Layoff news about ${j.company} in the last 6 months`),
+    h('ul', { class: 'list small' }, arts.slice(0, 3).map((a) => h('li', {}, link(a.url, a.title), a.when ? ` (${a.when}, ${a.source})` : ''))),
+    h('p', { class: 'small muted' }, 'Found by matching the company name in news headlines (GDELT), so it can be about another company with a similar name. Read before deciding.'));
+}
+
+// ---------- Telegram ----------
+function telegramCard() {
+  const online = state.mode === 'online' && !!state.cloud;
+  const t = state.telegram || {};
+  const status = h('p', { class: 'small', role: 'status' });
+  const box = h('div', { class: 'card telegram' }, h('h3', {}, 'Daily jobs on Telegram'),
+    h('p', { class: 'small muted' }, 'Every morning around 8:45, up to 5 new jobs for your titles and cities arrive on Telegram, even when this app is closed. The server keeps only your Telegram chat, job titles, cities and skills (no CV, name or contact details).'));
+  if (!online) { box.append(h('p', { class: 'small' }, 'This needs Online mode (switch at the top right and sign in with Google).')); return box; }
+  if (t.token) {
+    box.append(h('p', {}, '✓ Telegram is linked. Send /stop in the chat, or press Stop here, to turn it off.'),
+      h('button', { class: 'ghost sm', onclick: async () => { await fetch('/api/telegram/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t.token }) }).catch(() => {}); state.telegram = {}; save(); render(); toast('Telegram messages stopped'); } }, 'Stop'));
+    return box;
+  }
+  const go = h('button', { onclick: async () => {
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+    let r;
+    try { r = await (await fetch('/api/telegram/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, titles: keywords(), cities: state.settings.locations, skills: state.profile?.skills || [] }) })).json(); } catch { r = null; }
+    if (!r?.ok) { status.textContent = r?.message || r?.error || 'Telegram alerts are not available right now.'; return; }
+    window.open(r.link, '_blank', 'noopener');
+    status.textContent = 'In Telegram, press Start. Waiting for it…';
+    for (let i = 0; i < 30; i++) {
+      await new Promise((res) => setTimeout(res, 4000));
+      let c;
+      try { c = await (await fetch(`/api/telegram/claim?code=${code}`)).json(); } catch { c = null; }
+      if (c?.linked) { state.telegram = { token: c.token, at: new Date().toISOString() }; save(); toast('Telegram linked'); render(); return; }
+    }
+    status.textContent = 'Did not see the Start message yet. Press the button again and then Start in Telegram.';
+  } }, 'Link Telegram');
+  box.append(go, status);
+  fetch('/api/telegram/status').then((r) => r.json()).then((x) => { if (!x.ready) { go.disabled = true; status.textContent = 'Telegram alerts are not switched on for this site yet.'; } }).catch(() => {});
+  return box;
 }
 
 // Morning digest: once a day after 9 AM, the 5 best open jobs (by Expectations match). Shown on Home,
@@ -370,7 +469,7 @@ function render() {
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
   renderAccount();
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, cvt: viewCvTemplates, add: viewAddSaved, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, cvt: viewCvTemplates, add: viewAddSaved, pack: viewPrepPack, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg, r.query)].flat(Infinity).filter(Boolean));
   if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
 }
@@ -738,7 +837,7 @@ function viewJobs(filter) {
   const listBox = h('div', {});
   jobsUi.dups = duplicateIds(all.filter((j) => !['dismissed', 'rejected'].includes(j.status)));
   const drawList = () => {
-    let shown = searchJobs(inTab, jobsUi.q).filter((j) => (!jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source) && (!jobsUi.kind || jobsUi.kind === 'all' || kindOf(j) === jobsUi.kind) && (!jobsUi.starred || j.starred) && (!jobsUi.withSalary || salaryRange(j.salary)));
+    let shown = searchJobs(inTab, jobsUi.q).filter((j) => (!jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source) && (!jobsUi.kind || jobsUi.kind === 'all' || kindOf(j) === jobsUi.kind) && (!jobsUi.mode || jobsUi.mode === 'all' || (workMode(j) || 'Not stated') === jobsUi.mode) && (!jobsUi.starred || j.starred) && (!jobsUi.withSalary || salaryRange(j.salary)));
     if (jobsUi.sort === 'salary') shown = [...shown].sort((a, b) => (salaryRange(b.salary)?.max || 0) - (salaryRange(a.salary)?.max || 0));
     else if (jobsUi.sort === 'best' && filter !== 'applied') { const o = rankOpts(); shown = shown.map((j) => [j, bestRank(j, o)]).sort((a, b) => b[1] - a[1] || (b[0].score || 0) - (a[0].score || 0)).map(([j]) => j); }
     else shown = sortJobs(shown, jobsUi.sort, filter);
@@ -794,6 +893,7 @@ function viewJobs(filter) {
     } }, 'Dismiss jobs older than 30 days'),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
       h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t))),
+      h('select', { 'aria-label': 'Work mode', onchange: (e) => { jobsUi.mode = e.target.value; drawList(); } }, [['all', 'Office / hybrid / remote'], ['On-site', 'Office'], ['Hybrid', 'Hybrid'], ['Remote', 'Remote'], ['Not stated', 'Not stated']].map(([v, t]) => h('option', { value: v, selected: (jobsUi.mode || 'all') === v }, t))),
       h('select', { 'aria-label': 'Company type', onchange: (e) => { jobsUi.kind = e.target.value; drawList(); } }, [['all', 'All company types'], ...Object.entries(COMPANY_KINDS)].map(([v, t]) => h('option', { value: v, selected: (jobsUi.kind || 'all') === v }, t))),
       h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.starred, onchange: (e) => { jobsUi.starred = e.target.checked; drawList(); } }), ' ★ Starred only'),
       h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.withSalary, onchange: (e) => { jobsUi.withSalary = e.target.checked; drawList(); } }), ' Shows salary')),
@@ -806,6 +906,7 @@ function viewJobs(filter) {
     inTab.length > 0 && h('div', { class: 'help kbd-help' }, 'Keyboard: J/K move · A approve · D dismiss · S star · Enter open'),
     listBox,
     portalSearchCard(),
+    saveAnywhereCard(),
     manualAddCard(),
     all.length > 0 && h('button', { class: 'ghost', onclick: () => download(`job-tracker-${dayKey()}.csv`, jobsCsv(sortJobs(all, 'newest'), STATUS), 'text/csv') }, 'Download tracker (CSV)'),
   ];
@@ -913,7 +1014,6 @@ function portalSearchCard() {
   return h('div', { class: 'card portal-card' }, h('h3', {}, 'Search on Naukri, LinkedIn and Indeed'),
     h('p', { class: 'muted small' }, 'Opens the site in a new tab with your job title and city filled in. Found something good? Add it below with "Add a job manually" to track it here.'),
     h('div', { class: 'row wrap' }, kw, city), out,
-    saveAnywhereCard(),
     h('details', {}, h('summary', {}, 'Big IT companies\' own career sites (TCS, Infosys, Wipro, Accenture…)'),
       h('p', { class: 'muted small' }, 'These companies run their own job pages with no open data feed, so they open in a new tab. Their jobs also come in through Naukri and LinkedIn.'),
       careers));
@@ -983,7 +1083,8 @@ function jobCard(j) {
   }[j.status] || [];
   const btns = j.archived ? [act('Restore', () => { j.archived = false; j.archivedAt = null; j.statusAt = new Date().toISOString(); save(); toast(`Restored: ${j.title}`); }, 'ghost')] : actions;
   const mode = workMode(j);
-  const fit = experienceFit(experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const fit = experienceFit(experienceAsked(j.experience || '') || experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const nfit = noticeFit(j, state.answers.noticePeriodDays);
   const age = postedAgo(j);
   const dream = isDream(j.company);
   const card = h('div', { class: `card job${dream ? ' dream' : ''}${j.starred ? ' starred' : ''}`, tabindex: '0', 'data-id': j.id },
@@ -1004,7 +1105,8 @@ function jobCard(j) {
         ghostInfo(j).ghost && h('span', { class: 'chip warn', title: ghostInfo(j).why }, 'Possibly a ghost job'),
         mode && h('span', { class: 'chip' }, mode),
         fit && fit.level !== 'fit' && h('span', { class: 'chip warn', title: fit.text }, fit.level === 'under' ? 'Needs more experience' : 'You may be senior'),
-        wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
+        nfit ? h('span', { class: `chip ${nfit.level === 'fit' ? 'ok' : 'warn'}`, title: nfit.text }, nfit.level === 'fit' ? 'Notice fits' : 'Notice mismatch')
+          : wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
         jobsUi.dups?.has(j.id) && h('span', { class: 'chip warn', title: 'Same title and company as another job in your list' }, 'Duplicate')),
       h('div', { class: 'chips' }, (j.matched || []).map((m) => h('span', { class: 'chip' }, m)), (j.missing || []).map((m) => h('span', { class: 'chip miss', title: 'Not in your CV' }, m))),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.approvedBy === 'auto' ? ' · auto-approved' : ''}`),
@@ -1129,7 +1231,8 @@ function viewJob(id) {
   const notes = h('textarea', { rows: 3, placeholder: 'Notes (recruiter name, salary discussed, next steps…)', 'aria-label': 'Notes', oninput: (e) => { j.notes = e.target.value.slice(0, 4000); save(); } });
   notes.value = j.notes || '';
   const desc = h('div', { class: 'desc' }, highlightParts(j.description || 'No description available.', state.profile?.skills || []).map((x) => (x.hit ? h('mark', {}, x.text) : x.text)));
-  const fitJ = experienceFit(experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const fitJ = experienceFit(experienceAsked(j.experience || '') || experienceAsked(j.description), state.answers.totalYears ?? state.profile?.totalYears ?? null);
+  const glance = jobAtGlance(j, { years: myYears(), noticeDays: state.answers.noticePeriodDays, mySkills: state.profile?.skills || [] });
   const sal = salaryRange(j.salary);
   const sim = similarJobs(j, jobs());
   const before = companyHistory(jobs(), j);
@@ -1164,9 +1267,14 @@ function viewJob(id) {
         j.status === 'applied' && !j.followedUpAt && h('button', { class: 'ghost', onclick: () => { j.followedUpAt = new Date().toISOString(); save(); render(); } }, 'Followed up')),
       j.appliedAt && h('div', { class: 'meta' }, `Applied ${fmtDate(j.appliedAt)}${j.followedUpAt ? ` · followed up ${fmtDay(j.followedUpAt)}` : ''}`),
       h('div', { class: 'chips' }, workMode(j) && h('span', { class: 'chip' }, workMode(j)), fitJ && h('span', { class: `chip ${fitJ.level === 'fit' ? 'ok' : 'warn'}` }, fitJ.text),
-        wantsImmediate(j) && h('span', { class: 'chip' }, 'Wants an immediate joiner'),
+        glance.notice ? h('span', { class: `chip ${glance.notice.level === 'fit' ? 'ok' : 'warn'}` }, glance.notice.text) : wantsImmediate(j) && h('span', { class: 'chip' }, 'Wants an immediate joiner'),
         sal && h('span', { class: 'chip' }, `≈ ${lakh(sal.min)}${sal.max !== sal.min ? ` – ${lakh(sal.max)}` : ''}`),
         sal && Number(state.answers.expectedCtc) > 0 && h('span', { class: `chip ${sal.max >= Number(state.answers.expectedCtc) ? 'ok' : 'warn'}` }, sal.max >= Number(state.answers.expectedCtc) ? 'Meets your expected CTC' : 'Below your expected CTC')),
+      glance.lines.length > 0 && h('div', { class: 'glance' }, h('h4', {}, 'At a glance'),
+        h('dl', {}, glance.lines.flatMap((x) => [h('dt', {}, x.k), h('dd', { class: x.k === 'Watch out' || (x.k === 'Notice' && glance.notice?.level === 'mismatch') ? 'warn' : '' }, x.v)]))),
+      h('p', { class: 'small muted' }, 'Applying on the company site? Use the "Fill application form" bookmark (Jobs → Save jobs from any website) to fill your details in one tap.'),
+      layoffBox(j),
+      j.interviewAt && h('a', { class: 'btn sm', href: `#pack/${encodeURIComponent(j.id)}` }, 'Open interview prep pack'),
       before.length > 0 && h('div', { class: 'small why' }, `You have ${before.length} other application(s) at ${j.company}: ${before.slice(0, 3).map((b) => `${b.title} (${STATUS[b.status] || b.status})`).join(', ')}`),
       h('div', { class: 'row wrap' },
         h('button', { class: 'ghost sm', onclick: () => copyText(jobSummary(j), 'Job details copied') }, 'Copy job details'),
@@ -2065,6 +2173,7 @@ function viewSettings() {
       h('div', { class: 'row wrap' }, Object.entries(COMPANY_KINDS).filter(([v]) => !['unknown', 'agency'].includes(v)).map(([v, t]) => h('label', { class: 'f check' },
         h('input', { type: 'checkbox', checked: (s.preferKinds || []).includes(v), onchange: (e) => { s.preferKinds = e.target.checked ? [...new Set([...(s.preferKinds || []), v])] : (s.preferKinds || []).filter((x) => x !== v); } }), ` ${t}`))),
       notifyBox),
+    telegramCard(),
     h('div', { class: 'card' }, h('h3', {}, 'New job alerts'),
       h('p', { class: 'muted small' }, 'Recruiters often look at the first applicants. With alerts on, the app checks for new jobs by itself and tells you as soon as a good match appears.'),
       h('label', { class: 'f' }, h('span', {}, 'Check for new jobs'), h('select', { 'aria-label': 'Check for new jobs', onchange: (e) => { s.autoCheckMin = Number(e.target.value); drawCost(); } },

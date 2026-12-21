@@ -266,6 +266,7 @@ async function fetchJson(fetchFn, url) {
 export async function searchSource(query, fetchFn = fetch) {
   if (query.source === 'linkedin') {
     const jobs = parseLinkedin(await fetchText(fetchFn, linkedinSearchUrl(query)));
+    if (query.details === false) return jobs;
     // Descriptions make the CV match score meaningful; fetch them for the first few jobs in parallel
     await Promise.all(jobs.slice(0, DETAILS_MAX).map(async (j) => {
       try { Object.assign(j, parseLinkedinDetail(await fetchText(fetchFn, `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${j.sourceId.split(':')[1]}`))); } catch { /* keep the job without a description */ }

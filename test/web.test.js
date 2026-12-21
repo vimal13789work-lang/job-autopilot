@@ -125,6 +125,8 @@ async function freshPage() {
       url: 'https://www.naukri.com/job-listings-dot-net-core-developer-211224500777', description: 'C#, .NET Core, Azure, SQL Server', salary: '12-18 Lacs PA' }] : [];
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: src, jobs }) });
   });
+  await ctx.route('**/api/news?**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ articles: [] }) }));
+  await ctx.route('**/api/telegram/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: false, bot: null }) }));
   await ctx.route('**/api/company?**', (route) => {
     const name = new URL(route.request().url()).searchParams.get('name');
     const profile = /northwind/i.test(name) ? { name: 'Northwind Labs', summary: 'Northwind Labs is a software product company.', hq: 'Noida', founded: 2012, employees: 850, employeesYear: 2025, industry: ['software'], website: 'https://northwind.example', source: 'https://en.wikipedia.org/wiki/Northwind_Labs' } : null;

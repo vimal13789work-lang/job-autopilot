@@ -784,3 +784,9 @@ table.health td.ok { color: var(--ok); } table.health td.warn { color: var(--war
 .salary-ask { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
 a.bookmarklet { cursor: grab; }
 label.f.inline { display: inline-flex; gap: 6px; align-items: center; }
+.glance { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.glance h4 { margin: 0 0 4px; }
+.glance dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; }
+.glance dt { font-weight: 600; color: var(--muted); }
+.glance dd { margin: 0; }
+.glance dd.warn { color: var(--warn); font-weight: 600; }
