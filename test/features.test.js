@@ -147,3 +147,30 @@ test('Mock interview voice mode: question read aloud, spoken answer typed, feedb
     assert.deepStrictEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+test('AI requests: busy errors (503) are retried, then other free models are tried', async () => {
+  const { askAI } = await imp('web/js/core/ai.js');
+  const gem = { provider: 'gemini', key: 'AQ.Ab-test-key-123456', model: '' };
+  const ok = { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] }) };
+  const busy = { ok: false, status: 503 };
+  const modelOf = (url) => decodeURIComponent(String(url).match(/models\/([^:]+):/)[1]);
+  const opts = (fn) => ({ fetchImpl: fn, waits: [0, 0] });
+
+  let calls = [];
+  let r = await askAI(gem, 's', 'u', opts(async (url) => { calls.push(modelOf(url)); return calls.length < 3 ? busy : ok; }));
+  assert.deepStrictEqual(r, { ok: true });
+  assert.deepStrictEqual(calls, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest'], 'two retries on the same model');
+
+  calls = [];
+  r = await askAI(gem, 's', 'u', opts(async (url) => { calls.push(modelOf(url)); return modelOf(url) === 'gemini-flash-latest' ? busy : ok; }));
+  assert.deepStrictEqual(r, { ok: true });
+  assert.deepStrictEqual(calls, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-3.8-flash'], 'then the next free model');
+
+  calls = [];
+  await assert.rejects(askAI(gem, 's', 'u', opts(async (url) => { calls.push(modelOf(url)); return busy; })), /busy right now/);
+  assert.strictEqual(calls.length, 9, '3 tries on each of 3 models');
+
+  calls = [];
+  await assert.rejects(askAI(gem, 's', 'u', opts(async (url) => { calls.push(modelOf(url)); return { ok: false, status: 400 }; })), /rejected/);
+  assert.strictEqual(calls.length, 1, 'a bad request is not retried');
+});

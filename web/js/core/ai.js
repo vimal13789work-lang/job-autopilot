@@ -49,19 +49,51 @@ export function buildRequest(ai, system, user) {
   };
 }
 
-const ERRORS = { 400: 'The AI service rejected the request. Check the model name in Settings.', 401: 'The AI key is not valid. Check it in Settings.', 403: 'The AI key is not allowed to use this model.', 404: 'Model not found. Pick another model in Settings.', 429: 'Free AI limit reached for now. Wait a minute and try again.' };
+const ERRORS = { 400: 'The AI service rejected the request. Check the model name in Settings.', 401: 'The AI key is not valid. Check it in Settings.', 403: 'The AI key is not allowed to use this model.', 404: 'Model not found. Pick another model in Settings.', 429: 'Free AI limit reached for now. Wait a minute and try again.', 503: 'The AI service is busy right now. Try again in a minute.' };
+// Busy or temporary errors: worth waiting and retrying (and then trying another free model)
+const RETRY = new Set([500, 502, 503, 504]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function askAI(ai, system, user, { fetchImpl = globalThis.fetch, timeoutMs = 45000 } = {}) {
-  if (!aiReady(ai)) throw new Error('Add a free AI key under Settings → AI help first.');
+async function once(ai, system, user, fetchImpl, timeoutMs) {
   const { url, init, read } = buildRequest(ai, system, user);
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl && setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try { res = await fetchImpl(url, { ...init, signal: ctrl?.signal, referrerPolicy: 'no-referrer', credentials: 'omit' }); } catch (e) {
-    throw new Error(e?.name === 'AbortError' ? 'The AI took too long to answer. Try again.' : 'Could not reach the AI service. Check your internet.');
+    const err = new Error(e?.name === 'AbortError' ? 'The AI took too long to answer. Try again.' : 'Could not reach the AI service. Check your internet.');
+    err.retry = e?.name === 'AbortError';
+    throw err;
   } finally { if (timer) clearTimeout(timer); }
-  if (!res.ok) throw new Error(ERRORS[res.status] || `AI service error (${res.status}).`);
+  if (!res.ok) {
+    const err = new Error(ERRORS[res.status] || `AI service error (${res.status}).`);
+    err.status = res.status;
+    err.retry = RETRY.has(res.status);
+    throw err;
+  }
   return parseJson(read(await res.json()));
+}
+
+// Asks the AI. When the service is busy (500/502/503/504 or a timeout) it waits and tries again
+// (1 s, then 3 s), then tries the provider's other free models, before giving up.
+export async function askAI(ai, system, user, { fetchImpl = globalThis.fetch, timeoutMs = 45000, waits = [1000, 3000] } = {}) {
+  if (!aiReady(ai)) throw new Error('Add a free AI key under Settings → AI help first.');
+  const first = modelOf(ai);
+  const models = [first, ...AI_PROVIDERS[ai.provider].models.filter((m) => m !== first)];
+  let last;
+  for (const model of models) {
+    for (let attempt = 0; attempt <= waits.length; attempt++) {
+      try { return await once({ ...ai, model }, system, user, fetchImpl, timeoutMs); } catch (e) {
+        last = e;
+        if (!e.retry) {
+          // A model this key cannot use: try the next model; anything else (bad key, limit): stop
+          if ((e.status === 404 || e.status === 403) && model !== models.at(-1)) break;
+          throw e;
+        }
+        if (attempt < waits.length) await sleep(waits[attempt]);
+      }
+    }
+  }
+  throw last;
 }
 
 // ---------- Prompts ----------
