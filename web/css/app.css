@@ -777,3 +777,10 @@ button.mic.on { background: var(--bad); color: #fff; animation: pulse 1.2s infin
 @keyframes pulse { 50% { opacity: .7; } }
 @media (prefers-reduced-motion: reduce) { button.mic.on { animation: none; } }
 .listening { color: var(--bad); }
+table.health { width: 100%; border-collapse: collapse; font-size: .9rem; margin: 6px 0; }
+table.health th, table.health td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+table.health td.ok { color: var(--ok); } table.health td.warn { color: var(--warn); } table.health td.bad { color: var(--bad); }
+.chip.early { background: color-mix(in srgb, #d97706 16%, transparent); color: #b45309; font-weight: 600; }
+.salary-ask { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
+a.bookmarklet { cursor: grab; }
+label.f.inline { display: inline-flex; gap: 6px; align-items: center; }

@@ -178,6 +178,11 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   assert.strictEqual(nk.publisher, 'LinkedIn');
   assert.deepStrictEqual(nk.alsoOn.map((x) => x.source), ['Naukri']);
   await page.getByText('Also on: Naukri').first().waitFor();
+  // Source health after the search
+  await page.locator('.source-health summary').click();
+  const health = await page.locator('.source-health').innerText();
+  assert.match(health, /Last search by source/);
+  assert.match(health, /LinkedIn[\s\S]*Naukri/);
   // Hover on the company logo: the company profile pops up
   const logo = page.locator('.logo-pop[aria-label="About Northwind Labs"]').first();
   await logo.hover();

@@ -37,6 +37,7 @@ import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './co
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
 import { makeCvTemplatesView } from './cv-templates-view.js';
 import { atsCheck } from './core/ats.js';
+import { ghostInfo, applyEarly, salaryAsk, institutions, referralLinks, cvVersionStats, cvForApply, savedJobFromParams, bookmarkletCode } from './core/more.js';
 import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
 import { AI_PROVIDERS, aiReady, askAI, coverPrompt, cleanCover } from './core/ai.js';
@@ -196,6 +197,64 @@ function atsCard(j) {
     h('div', { class: 'row wrap' }, h('button', { class: 'sm', onclick: () => printCv(state.profile, j) }, 'Download CV tailored for this job (PDF)'), h('a', { class: 'btn ghost sm', href: '#cvt' }, 'Pick a CV template')));
 }
 
+// Apply early: a strong match posted in the last 24 hours gets a notification right away
+async function notifyApplyEarly(list) {
+  const hot = list.filter((j) => applyEarly(j, state.settings.applyMinScore ?? 70)).sort((a, b) => b.score - a.score);
+  if (!hot.length || !state.settings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const body = hot.slice(0, 3).map((j) => `${j.title} · ${j.company || ''} (${j.score}%)`).join('\n') + (hot.length > 3 ? `\n+${hot.length - 3} more` : '');
+  try { const reg = await navigator.serviceWorker?.getRegistration?.(); reg ? await reg.showNotification(`Apply early: ${hot.length} fresh strong match${hot.length > 1 ? 'es' : ''}`, { body, tag: 'apply-early', icon: 'icons/icon-192.png', data: { url: './#jobs' } }) : new Notification('Apply early', { body }); } catch { /* best effort */ }
+}
+
+// Which sources returned jobs in the last search, and which failed (and why)
+function sourceHealthCard() {
+  const ls = state.lastSearch;
+  if (!ls?.sources?.length) return null;
+  const bad = ls.sources.filter((x) => x.errors.length && !x.found).length;
+  return h('details', { class: 'card source-health', open: bad > 0 },
+    h('summary', {}, h('b', {}, 'Last search by source'), ` · ${fmtDate(ls.at)} · ${ls.sources.length - bad}/${ls.sources.length} sources answered`),
+    h('table', { class: 'health' }, h('thead', {}, h('tr', {}, h('th', {}, 'Source'), h('th', {}, 'Found'), h('th', {}, 'New'), h('th', {}, 'Status'))),
+      h('tbody', {}, ls.sources.map((x) => h('tr', {},
+        h('td', {}, x.name), h('td', {}, String(x.found)), h('td', {}, String(x.added)),
+        h('td', { class: x.errors.length && !x.found ? 'bad' : x.errors.length ? 'warn' : 'ok' }, x.errors.length ? `${x.found ? 'Partly failed' : 'Failed'}: ${x.errors[0]}` : x.found ? 'OK' : 'OK, no matching jobs'))))),
+    h('p', { class: 'muted small' }, 'A source that keeps failing may have changed its website or be blocking searches for now; the others keep working.'));
+}
+
+// "Save this job": a job page opened through the bookmark button or the phone's Share menu
+function viewAddSaved(arg, query) {
+  const job = savedJobFromParams(new URLSearchParams(query || ''));
+  if (!job) return h('div', { class: 'empty' }, h('h2', {}, 'Nothing to save'), h('p', {}, 'Open a job page and use the "Save to Job Autopilot" bookmark or your phone\'s Share menu.'), h('a', { class: 'btn', href: '#jobs' }, 'Go to jobs'));
+  const existing = jobs().find((j) => j.sourceId === job.sourceId || (job.url && j.url === job.url));
+  let j = existing;
+  if (!j) {
+    const id = `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    j = { id, key: jobKey(job), ...job, foundAt: new Date().toISOString(), searchKeyword: 'saved' };
+    if (state.profile) Object.assign(j, scoreJob(j, state.profile, keywords()));
+    j.status = 'new';
+    state.jobs[id] = j;
+    save();
+  }
+  history.replaceState(null, '', `#job/${encodeURIComponent(j.id)}`);
+  setTimeout(() => { render(); toast(existing ? 'This job was already in your list' : 'Job saved to your list'); }, 0);
+  return h('div', { class: 'empty' }, 'Saving…');
+}
+
+// Bookmark button and phone Share, explained where jobs are searched
+function saveAnywhereCard() {
+  const bm = h('a', { class: 'btn bookmarklet', href: bookmarkletCode(location.origin), title: 'Drag me to your bookmarks bar', onclick: (e) => { e.preventDefault(); toast('Drag this button to your bookmarks bar, then press it on any job page'); } }, '★ Save to Job Autopilot');
+  return h('details', { class: 'card' }, h('summary', {}, h('b', {}, 'Save jobs from any website')),
+    h('p', { class: 'small' }, 'Found a job on Naukri, LinkedIn or a company site that is not in your list? Save it in one tap; it is scored against your CV and joins the same list.'),
+    h('ol', { class: 'list small' },
+      h('li', {}, 'On a computer: drag this button to your bookmarks bar: ', bm, '. On a job page, press it. Select the job text first if the page is long.'),
+      h('li', {}, 'On an Android phone: install this site (browser menu → Install app or Add to Home screen). Then, on any job page, tap Share → Job Autopilot.')));
+}
+
+// Remember which CV was downloaded last, so the job marked applied next records which CV it got
+function noteCv(name, jobId = null) {
+  state.lastCvDownload = { name, at: new Date().toISOString(), jobId };
+  state.cvNames = [...new Set([...(state.cvNames || []), name])].slice(-40);
+  save();
+}
+
 // Morning digest: once a day after 9 AM, the 5 best open jobs (by Expectations match). Shown on Home,
 // sent as a notification when alerts are on, and can be emailed to yourself in one tap.
 function todaysTop() {
@@ -278,12 +337,13 @@ async function notifyDue() {
 
 // ---------- routing ----------
 function route() {
-  const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
-  return { name, arg: decodeURIComponent(rest.join('/')) };
+  const [path, query = ''] = (location.hash.replace(/^#\/?/, '') || 'home').split('?');
+  const [name, ...rest] = (path || 'home').split('/');
+  return { name, arg: decodeURIComponent(rest.join('/')), query };
 }
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 // Context for views that live in their own files (state is read live, it is replaced on unlock)
-const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, geminiSetup: (...a) => geminiSetup(...a), signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
+const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, noteCv: (...a) => noteCv(...a), cvStats: () => cvVersionStats(jobs()), geminiSetup: (...a) => geminiSetup(...a), signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
 let viewPrepFn = null;
 const viewPrep = (arg) => (viewPrepFn ||= makePrepView(viewCtx))(arg);
 let viewCvtFn = null;
@@ -310,8 +370,8 @@ function render() {
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
   renderAccount();
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, cvt: viewCvTemplates, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
-  $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, cvt: viewCvTemplates, add: viewAddSaved, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
+  $('#view').replaceChildren(...[view(r.arg, r.query)].flat(Infinity).filter(Boolean));
   if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
 }
 
@@ -599,20 +659,31 @@ async function runSearch({ auto = false } = {}) {
   const knownIds = new Set(jobs().map((j) => j.sourceId).filter(Boolean));
   // Same job on another portal: remembered on the existing job ("Also on …") instead of added twice
   const cross = new Map(jobs().map((j) => [crossKey(j), j]).filter(([k]) => k));
+  const bySourceId = new Map(jobs().filter((j) => j.sourceId).map((j) => [j.sourceId, j]));
+  const nowIso = new Date().toISOString();
+  // Source health: how many jobs each source returned and which ones failed, shown on the Jobs page
+  const health = new Map();
   try {
-    outer: for (const [, p] of providers) {
+    outer: for (const [pid, p] of providers) {
+      const hs = health.get(pid) || { id: pid, name: p.name.replace(/\s*\(.*\)\s*$/, ''), found: 0, added: 0, errors: [] };
+      health.set(pid, hs);
       for (const keyword of kws) {
         // Remote boards and company career boards get all cities in one call
         for (const location of p.allCities ? [s.locations.join(', ')] : s.locations) {
           try {
             const list = await p.search({ keyword, location, datePosted: s.datePosted, boards: s.boards }, state.keys);
-            found += list.length;
+            found += list.length; hs.found += list.length;
             for (const r of list) {
               const key = jobKey(r);
+              // Seen again: remember when, so long-running reposts can be flagged as possible ghost jobs
+              const same = r.sourceId && bySourceId.get(r.sourceId);
+              if (same) same.lastSeenAt = nowIso;
               if ((r.sourceId && knownIds.has(r.sourceId)) || hiddenReason(r, s)) continue;
               const twin = known.get(key) || cross.get(crossKey(r));
               if (twin) {
                 if (r.sourceId) knownIds.add(r.sourceId);
+                twin.lastSeenAt = nowIso;
+                if (jobSource(r) === jobSource(twin) && r.sourceId && r.sourceId !== twin.sourceId) twin.repostCount = (twin.repostCount || 0) + 1;
                 if (jobSource(r) !== jobSource(twin) && r.url && !(twin.alsoOn || []).some((x) => x.source === jobSource(r))) {
                   (twin.alsoOn ||= []).push({ source: jobSource(r), url: r.url, sourceId: r.sourceId || '' });
                   if (!twin.salary && r.salary) twin.salary = r.salary;
@@ -624,11 +695,12 @@ async function runSearch({ auto = false } = {}) {
               const job = { id, key, ...r, foundAt: new Date().toISOString(), searchKeyword: keyword };
               Object.assign(job, scoreJob(job, state.profile, kws));
               job.status = 'new'; // every match is shown; the user decides (auto-approve alone uses the apply score)
-              state.jobs[id] = job; known.set(key, job); if (crossKey(job)) cross.set(crossKey(job), job); added++;
+              state.jobs[id] = job; known.set(key, job); if (crossKey(job)) cross.set(crossKey(job), job); added++; hs.added++;
               if (job.status === 'new') fresh.push(job);
             }
           } catch (e) {
             errors.add(e.message);
+            if (!hs.errors.includes(e.message)) hs.errors.push(e.message);
             if (/limit|rejected/i.test(e.message)) break outer;
           }
           done++;
@@ -639,7 +711,9 @@ async function runSearch({ auto = false } = {}) {
   } finally {
     searching = false;
     state.lastSearchAt = new Date().toISOString();
+    state.lastSearch = { at: state.lastSearchAt, sources: [...health.values()] };
     await saveNow();
+    notifyApplyEarly(fresh);
     if (!auto) toast(errors.size && !found ? [...errors][0] : `Found ${found} jobs, ${added} new.${errors.size ? ` Some searches failed: ${[...errors][0]}` : ''}`);
     if (auto && fresh.length) alertNewJobs(fresh);
     render();
@@ -727,6 +801,7 @@ function viewJobs(filter) {
     filter === 'archived' && h('div', { class: 'muted small' }, state.settings.autoArchiveDays
       ? `Closed, dismissed and low-match jobs move here by themselves after ${state.settings.autoArchiveDays} days, untouched new jobs after ${state.settings.autoArchiveDays + 15}. Press "Restore" to bring one back. Change this in Settings.`
       : 'Auto-archive is off (Settings). Archived jobs stay here until you restore them.'),
+    sourceHealthCard(),
     inTab.length > 0 && srcChips,
     inTab.length > 0 && h('div', { class: 'help kbd-help' }, 'Keyboard: J/K move · A approve · D dismiss · S star · Enter open'),
     listBox,
@@ -808,7 +883,18 @@ function companyAboutCard(j) {
     h('p', {}, pay.company ? `${j.company}: ${lakhs(pay.company)}${pay.companyAtLevel ? '' : ' (any experience level; none listed for yours yet)'}.` : `${j.company} has not shown pay in the listings found so far.`,
       pay.market ? ` Similar jobs elsewhere at your level: ${lakhs(pay.market)}.` : ''),
     h('p', { class: 'muted small' }, 'Pay comes only from listings in your tracker that show a salary, so it grows as you search. For reported salaries see: ',
-      link(`https://www.ambitionbox.com/search?CompanyName=${encodeURIComponent(j.company)}`, 'AmbitionBox'), ' · ', link(`https://www.glassdoor.co.in/Search/results.htm?keyword=${encodeURIComponent(j.company)}`, 'Glassdoor')));
+      link(`https://www.ambitionbox.com/search?CompanyName=${encodeURIComponent(j.company)}`, 'AmbitionBox'), ' · ', link(`https://www.glassdoor.co.in/Search/results.htm?keyword=${encodeURIComponent(j.company)}`, 'Glassdoor')),
+    salaryAskBox(j, pay));
+}
+
+// "What CTC should I ask for?": a range from your current pay and real listings at your level, with lines to say
+function salaryAskBox(j, pay) {
+  const ask = salaryAsk({ years: pay.years, currentCtc: Number(state.answers.currentCtc) || 0, expectedCtc: Number(state.answers.expectedCtc) || 0, market: pay.market, companyPay: pay.companyAtLevel ? pay.company : null });
+  return h('div', { class: 'salary-ask' }, h('h4', {}, 'What CTC to ask for'),
+    ask ? [h('p', {}, h('b', {}, ask.text), ask.basis && h('span', { class: 'muted' }, ` ${ask.basis}`)),
+      h('ul', { class: 'list small' }, ask.script.map((x) => h('li', {}, x))),
+      h('button', { class: 'ghost sm', onclick: () => copyText(ask.script.join('\n'), 'Lines copied') }, 'Copy what to say')]
+      : h('p', { class: 'small muted' }, 'Add your current CTC under Settings → My answers (or search more jobs that show pay) to get a suggested range and what to say.'));
 }
 
 // Open ready-made searches on Naukri, LinkedIn and Indeed in a new tab (titles x cities from Settings)
@@ -827,6 +913,7 @@ function portalSearchCard() {
   return h('div', { class: 'card portal-card' }, h('h3', {}, 'Search on Naukri, LinkedIn and Indeed'),
     h('p', { class: 'muted small' }, 'Opens the site in a new tab with your job title and city filled in. Found something good? Add it below with "Add a job manually" to track it here.'),
     h('div', { class: 'row wrap' }, kw, city), out,
+    saveAnywhereCard(),
     h('details', {}, h('summary', {}, 'Big IT companies\' own career sites (TCS, Infosys, Wipro, Accenture…)'),
       h('p', { class: 'muted small' }, 'These companies run their own job pages with no open data feed, so they open in a new tab. Their jobs also come in through Naukri and LinkedIn.'),
       careers));
@@ -870,6 +957,7 @@ function setStatus(j, status, extra = {}) {
   j.statusAt = now;
   if (status === 'shortlisted') { j.shortlistedAt = now; j.approvedBy = 'user'; }
   if (status === 'applied' && !j.appliedAt) j.appliedAt = now;
+  if (status === 'applied' && !j.cvUsed) { const cv = cvForApply(j, state.lastCvDownload); if (cv) j.cvUsed = cv; }
   if (status === 'interview' && !j.interviewAt) j.interviewAt = now;
   Object.assign(j, extra);
   save();
@@ -912,6 +1000,8 @@ function jobCard(j) {
         dream && h('span', { class: 'chip dream' }, '♥ Dream company'),
         kindOf(j) !== 'unknown' && h('span', { class: `chip kind-${kindOf(j)}` }, COMPANY_KINDS[kindOf(j)]),
         j.alsoOn?.length > 0 && h('span', { class: 'chip also-on', title: 'The same job is posted on these portals too' }, `Also on: ${j.alsoOn.map((x) => x.source).join(', ')}`),
+        applyEarly(j, state.settings.applyMinScore ?? 70) && h('span', { class: 'chip early', title: 'Posted in the last 24 hours and a strong match: early applicants get more calls' }, '⚡ Apply early'),
+        ghostInfo(j).ghost && h('span', { class: 'chip warn', title: ghostInfo(j).why }, 'Possibly a ghost job'),
         mode && h('span', { class: 'chip' }, mode),
         fit && fit.level !== 'fit' && h('span', { class: 'chip warn', title: fit.text }, fit.level === 'under' ? 'Needs more experience' : 'You may be senior'),
         wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
@@ -1017,7 +1107,8 @@ function referralCard(j) {
       h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: (e) => { upd('status', e.target.value); render(); } }, Object.entries(REFERRAL).map(([k, v]) => h('option', { value: k, selected: (r.status || 'ask') === k }, v))))),
     r.askedAt && h('div', { class: 'meta' }, `Asked ${fmtDay(r.askedAt)}`),
     j.company && h('div', { class: 'row wrap' }, link(`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(j.company)}`, `Find people at ${j.company}`, 'btn ghost sm'),
-      ...recruiterLinks(j).map((r) => link(r.url, r.label, 'btn ghost sm'))));
+      ...recruiterLinks(j).map((r) => link(r.url, r.label, 'btn ghost sm')),
+      ...referralLinks(j, { colleges: institutions(String(state.cvText || '').split(/\r?\n/)), pastCompanies: state.profile?.companies || [] }).map((r) => link(r.url, r.label, 'btn ghost sm'))));
 }
 
 function viewJob(id) {
@@ -1063,6 +1154,10 @@ function viewJob(id) {
           h('span', { class: 'score exp', title: 'CV match plus your preferred company type, pay and how fresh the job is' }, `Expectations match ${bestRank(j, rankOpts())}%`))),
       j.alsoOn?.length > 0 && h('p', { class: 'also-on' }, `Also posted on ${j.alsoOn.length} more portal${j.alsoOn.length > 1 ? 's' : ''}: `,
         ...j.alsoOn.flatMap((x, i) => [i ? ' · ' : '', link(safeUrl(x.url) || '#', `Open on ${x.source}`)])),
+      ['applied', 'interview', 'offer', 'rejected'].includes(j.status) && h('label', { class: 'f inline small' }, h('span', {}, 'CV sent: '),
+        h('select', { 'aria-label': 'CV sent', onchange: (e) => { j.cvUsed = e.target.value || undefined; save(); } },
+          h('option', { value: '' }, 'Not noted'), [...new Set([...(state.cvNames || []), j.cvUsed].filter(Boolean))].map((n) => h('option', { value: n, selected: j.cvUsed === n }, n)))),
+      ghostInfo(j).ghost && h('p', { class: 'banner warn small' }, `Possibly a ghost job: ${ghostInfo(j).why}. Many such listings are not actively hiring; prefer fresher ones.`),
       h('div', { class: 'row wrap' }, statusSel, link(j.url, 'Open listing', 'btn ghost'),
         j.status === 'new' && h('button', { onclick: () => { setStatus(j, 'shortlisted'); render(); } }, 'Approve'),
         ['shortlisted', 'new'].includes(j.status) && h('button', { onclick: () => { setStatus(j, 'applied'); render(); } }, 'Mark applied'),
@@ -1831,6 +1926,7 @@ function viewCv() {
 // One-page CV made automatically from the extracted profile. Uses the browser's own "Save as PDF",
 // so nothing leaves the device.
 function printCv(p, job = null) {
+  noteCv(job ? 'Tailored CV' : 'Clean CV', job?.id);
   const a = state.answers;
   const tc = job ? tailoredCv(job, p, state.cvText) : null;
   const head = tc ? tc.headline : [p.titles?.[0], Number.isFinite(p.totalYears) && p.totalYears > 0 ? `${p.totalYears} years of experience` : null].filter(Boolean).join(' · ');

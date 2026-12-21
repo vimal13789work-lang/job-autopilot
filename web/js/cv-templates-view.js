@@ -53,6 +53,7 @@ export function makeCvTemplatesView(ctx) {
   }
 
   function download(id) {
+    ctx.noteCv?.(`${(CV_TEMPLATES.find((x) => x.id === id) || CV_TEMPLATES[0]).name} (PDF)`);
     const page = h('div', { id: 'print-cvdoc' }, renderCv(doc(), id, ui.accent));
     document.getElementById('print-cvdoc')?.remove();
     document.body.append(page);
@@ -66,6 +67,7 @@ export function makeCvTemplatesView(ctx) {
   // Editable Word file in the same section order, headings and colour (one column, so ATS-safe)
   function downloadWord(id) {
     const meta = CV_TEMPLATES.find((x) => x.id === id) || CV_TEMPLATES[0];
+    ctx.noteCv?.(`${meta.name} (Word)`);
     const full = doc();
     const d = meta.pages === 1 ? fitOnePage(full) : full;
     const order = meta.style === 'sidebar' ? ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'achievements', 'languages'] : sectionOrder(id);
@@ -77,6 +79,16 @@ export function makeCvTemplatesView(ctx) {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast('Word file downloaded. Open it in Word or Google Docs to edit.');
+  }
+
+  // How each CV is doing: sent, replies and interviews (recorded when a job is marked applied)
+  function statsCard() {
+    const rows = ctx.cvStats?.() || [];
+    if (!rows.length) return h('p', { class: 'muted small' }, 'Tip: download a CV here, then mark a job "Applied". The app notes which CV each job got and shows which one brings more interviews.');
+    return h('div', { class: 'card' }, h('h3', {}, 'Which CV works best'),
+      h('table', { class: 'health' }, h('thead', {}, h('tr', {}, h('th', {}, 'CV'), h('th', {}, 'Sent'), h('th', {}, 'Replies'), h('th', {}, 'Interviews'), h('th', {}, 'Interview rate'))),
+        h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.name), h('td', {}, String(r.sent)), h('td', {}, String(r.replies)), h('td', {}, String(r.interviews)), h('td', {}, `${r.interviewRate}%`))))),
+      h('p', { class: 'muted small' }, 'Fair comparisons need a few applications per CV; after 10 or more, the top row is the one to keep using.'));
   }
 
   // ---------- Details form: prefilled from the CV, asks for what is missing ----------
@@ -150,6 +162,7 @@ export function makeCvTemplatesView(ctx) {
             h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; downloadWord(x.id); } }, 'Word'))),
         h('div', { class: 'tpl-name' }, x.name, x.best && h('span', { class: 'chip ok' }, 'Most recommended'), h('span', { class: 'chip' }, x.pages === 1 ? 'Single page' : 'Multi-page'), x.field !== 'any' && h('span', { class: 'chip' }, CV_FIELDS[x.field]), !x.ats && h('span', { class: 'chip warn' }, 'Not ATS-safe')),
         h('div', { class: 'tpl-about small muted' }, x.about))))),
+      statsCard(),
       detailsCard(d),
       viewer,
     ];

@@ -40,16 +40,23 @@ export function listen({ lang = 'en-IN', onText, onEnd, onError } = {}) {
   return () => { stopped = true; try { rec?.stop(); } catch { /* already stopped */ } };
 }
 
+// Speaks text. Returns a promise that resolves when speaking ends (or after a safe timeout).
 export function speak(text, { lang = 'en-IN', rate = 1 } = {}) {
-  if (!canSpeak() || !text) return;
+  if (!canSpeak() || !text) return Promise.resolve();
   const s = globalThis.speechSynthesis;
   s.cancel();
   const u = new SpeechSynthesisUtterance(String(text).slice(0, 1500));
   u.lang = lang;
   u.rate = rate;
-  const v = s.getVoices().find((x) => x.lang === lang) || s.getVoices().find((x) => x.lang?.startsWith(lang.split('-')[0]));
+  const v = s.getVoices?.().find((x) => x.lang === lang) || s.getVoices?.().find((x) => x.lang?.startsWith(lang.split('-')[0]));
   if (v) u.voice = v;
-  s.speak(u);
+  return new Promise((resolve) => {
+    const words = String(text).split(/\s+/).length;
+    const timer = setTimeout(resolve, Math.min(60000, 1500 + words * 420));
+    u.onend = () => { clearTimeout(timer); resolve(); };
+    u.onerror = () => { clearTimeout(timer); resolve(); };
+    s.speak(u);
+  });
 }
 export const stopSpeaking = () => { if (canSpeak()) globalThis.speechSynthesis.cancel(); };
 

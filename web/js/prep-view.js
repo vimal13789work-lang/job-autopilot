@@ -173,13 +173,21 @@ export function makePrepView(ctx) {
         m.feedback = cleanGrade(await askAI(ai(), sys, user));
       });
     }
-    if (voiceOn()) speak(feedbackSpeech(m.feedback), { lang: voiceLang() });
+    if (voiceOn()) {
+      const x2 = m.list[m.i];
+      // Hands-free: add the interviewer's follow-up question next, like a real interview
+      if (handsFree() && m.feedback?.followUp && !x2.isFollowUp) m.list.splice(m.i + 1, 0, { q: m.feedback.followUp, skill: x2.skill, why: 'Follow-up question', cover: '', isFollowUp: true });
+      const said = speak(feedbackSpeech(m.feedback), { lang: voiceLang() });
+      if (handsFree()) said.then(() => setTimeout(() => { if (ui.mock === m && m.feedback && voiceOn() && handsFree()) { next(m); } }, 700));
+    }
   }
 
   // ---------- Voice: speak your answer, hear the question and the feedback ----------
   const voiceOn = () => !!ctx.state.settings.prepVoice;
   const voiceLang = () => ctx.state.settings.prepVoiceLang || 'en-IN';
+  const handsFree = () => voiceOn() && !!ctx.state.settings.prepHandsFree && canListen();
   let stopListening = null;
+  let silence = null;
   function toggleListen(m, j) {
     if (stopListening) { stopListening(); stopListening = null; ui.listening = false; render(); return; }
     stopSpeaking();
@@ -191,9 +199,11 @@ export function makePrepView(ctx) {
         m.answer = `${base}${finalText}`.trim();
         const ta = document.getElementById('mock-answer');
         if (ta) ta.value = interim ? `${m.answer} ${interim}` : m.answer;
+        // Hands-free: 4 seconds of silence after some answer = done, check it
+        if (handsFree()) { clearTimeout(silence); silence = setTimeout(() => { if (ui.listening && m.answer.trim() && ui.mock === m) stopAndCheck(m, j); }, 4000); }
       },
-      onEnd: () => { stopListening = null; ui.listening = false; render(); },
-      onError: (msg) => { stopListening = null; ui.listening = false; ui.voiceError = msg; render(); },
+      onEnd: () => { clearTimeout(silence); stopListening = null; ui.listening = false; render(); },
+      onError: (msg) => { clearTimeout(silence); stopListening = null; ui.listening = false; ui.voiceError = msg; render(); },
     });
     render();
   }
@@ -203,9 +213,16 @@ export function makePrepView(ctx) {
   }
   function voiceBar(m, j) {
     const x = m.list[m.i];
-    if (voiceOn() && m.spokenFor !== m.i && !m.feedback) { m.spokenFor = m.i; setTimeout(() => speak(x.q, { lang: voiceLang() }), 200); }
+    if (voiceOn() && m.spokenFor !== m.i && !m.feedback) {
+      m.spokenFor = m.i;
+      setTimeout(() => speak(`${x.isFollowUp ? 'Follow-up. ' : ''}${x.q}`, { lang: voiceLang() }).then(() => {
+        // Hands-free: start listening as soon as the question has been read
+        if (handsFree() && ui.mock === m && !m.feedback && !stopListening && m.list[m.i] === x) toggleListen(m, j);
+      }), 200);
+    }
     return h('div', { class: 'voice-bar' },
       h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: voiceOn(), onchange: (e) => { ctx.state.settings.prepVoice = e.target.checked; save(); if (!e.target.checked) stopSpeaking(); render(); } }), ' Voice mode: hear each question and the feedback, and answer by speaking'),
+      voiceOn() && canListen() && h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: !!ctx.state.settings.prepHandsFree, onchange: (e) => { ctx.state.settings.prepHandsFree = e.target.checked; save(); render(); } }), ' Hands-free: listen by itself, check after 4 seconds of silence, ask follow-ups, then go to the next question'),
       voiceOn() && h('select', { 'aria-label': 'Speaking language', onchange: (e) => { ctx.state.settings.prepVoiceLang = e.target.value; save(); } },
         [['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['hi-IN', 'Hindi / Hinglish']].map(([v, t]) => h('option', { value: v, selected: voiceLang() === v }, t))),
       !m.feedback && canListen() && h('button', { class: ui.listening ? 'mic on' : 'mic', 'aria-pressed': String(!!ui.listening), onclick: () => toggleListen(m, j) }, ui.listening ? '■ Stop' : '🎤 Speak my answer'),
