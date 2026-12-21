@@ -771,3 +771,9 @@ button.tpl-thumb { display: block; width: 100%; padding: 0; background: #fff; cu
 button.tpl-thumb { text-align: left; font-weight: 400; color: #111; }
 .tpl-overlay button { white-space: nowrap; }
 .cv-viewer-note { max-width: 860px; margin: 0 auto 10px; }
+.voice-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 8px; }
+.voice-bar p { flex-basis: 100%; margin: 0; }
+button.mic.on { background: var(--bad); color: #fff; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { button.mic.on { animation: none; } }
+.listening { color: var(--bad); }

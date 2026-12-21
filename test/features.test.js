@@ -100,3 +100,50 @@ test('Gemini setup: any key is tried with one real request and saved only if Gem
     assert.deepStrictEqual(errors, []);
   } finally { await browser.close(); srv.close(); }
 });
+
+test('Mock interview voice mode: question read aloud, spoken answer typed, feedback read aloud', async () => {
+  const { chromium } = require('playwright');
+  const { createServer } = require('../scripts/serve-web');
+  const srv = createServer();
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // Fake microphone (speech recognition) and fake speech output
+    await page.addInitScript(() => {
+      window.__spoken = [];
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { cancel() {}, getVoices: () => [], speak(u) { window.__spoken.push(u.text); } } });
+      window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      window.SpeechRecognition = function () {
+        const self = this;
+        window.__rec = self;
+        self.start = () => setTimeout(() => {
+          const res = (t, fin) => Object.assign([{ transcript: t }], { isFinal: fin });
+          self.onresult({ resultIndex: 0, results: [res('I led the migration of 40 services', true)] });
+          self.onresult({ resultIndex: 1, results: [res('I led the migration of 40 services', true), res(' to AKS and cut cost by 30%', true)] });
+        }, 50);
+        self.stop = () => setTimeout(() => self.onend(), 10);
+      };
+    });
+    const base = `http://127.0.0.1:${srv.address().port}/`;
+    await page.goto(base);
+    await page.waitForSelector('#view');
+    await page.evaluate(() => { const s = window.__ja.state; s.profile = { name: 'V', skills: ['.NET', 'Azure'], titles: ['Engineer'], totalYears: 8 }; s.cvText = 'Migrated 40 services to AKS'; });
+    await page.goto(`${base}#prep`);
+    await page.click('button:has-text("Start mock interview")');
+    await page.check('text=Voice mode');
+    await page.waitForFunction(() => window.__spoken.length >= 1);
+    const q = await page.locator('.mock-q').innerText();
+    assert.strictEqual(await page.evaluate(() => window.__spoken[0]), q, 'the question is read aloud');
+    await page.click('button:has-text("Speak my answer")');
+    await page.waitForFunction(() => /cut cost by 30%/.test(document.getElementById('mock-answer').value));
+    assert.strictEqual(await page.inputValue('#mock-answer'), 'I led the migration of 40 services to AKS and cut cost by 30%');
+    await page.click('button:has-text("Stop and check")');
+    await page.waitForSelector('.feedback');
+    await page.waitForFunction(() => window.__spoken.some((t) => /You scored \d+ out of 10/.test(t)));
+    assert.ok(await page.evaluate(() => window.__ja.state.settings.prepVoice), 'voice mode is remembered');
+    assert.deepStrictEqual(errors, []);
+  } finally { await browser.close(); srv.close(); }
+});

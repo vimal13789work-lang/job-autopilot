@@ -6,6 +6,7 @@ import { aiReady, askAI, questionsPrompt, gradePrompt, companyPrompt, cleanQuest
 import { INTERVIEW, GENERAL, HR_ROUND, ASK_THEM } from './data/interview.js';
 import { qKey } from './core/hub.js';
 import { dayKey } from './core/learning.js';
+import { canListen, canSpeak, listen, speak, stopSpeaking, feedbackSpeech } from './voice.js';
 
 // Page state kept in memory (finished sessions are saved in state.prep.history)
 const ui = { target: '', round: 'mixed', level: 'medium', aiQs: {}, busy: '', mock: null, compSort: 'best', compQ: '', showCompanies: false };
@@ -172,6 +173,48 @@ export function makePrepView(ctx) {
         m.feedback = cleanGrade(await askAI(ai(), sys, user));
       });
     }
+    if (voiceOn()) speak(feedbackSpeech(m.feedback), { lang: voiceLang() });
+  }
+
+  // ---------- Voice: speak your answer, hear the question and the feedback ----------
+  const voiceOn = () => !!ctx.state.settings.prepVoice;
+  const voiceLang = () => ctx.state.settings.prepVoiceLang || 'en-IN';
+  let stopListening = null;
+  function toggleListen(m, j) {
+    if (stopListening) { stopListening(); stopListening = null; ui.listening = false; render(); return; }
+    stopSpeaking();
+    const base = m.answer ? `${m.answer.trim()} ` : '';
+    ui.listening = true; ui.voiceError = '';
+    stopListening = listen({
+      lang: voiceLang(),
+      onText: (finalText, interim) => {
+        m.answer = `${base}${finalText}`.trim();
+        const ta = document.getElementById('mock-answer');
+        if (ta) ta.value = interim ? `${m.answer} ${interim}` : m.answer;
+      },
+      onEnd: () => { stopListening = null; ui.listening = false; render(); },
+      onError: (msg) => { stopListening = null; ui.listening = false; ui.voiceError = msg; render(); },
+    });
+    render();
+  }
+  function stopAndCheck(m, j) {
+    if (stopListening) { stopListening(); stopListening = null; ui.listening = false; }
+    setTimeout(() => check(m, j), 300); // let the last words arrive
+  }
+  function voiceBar(m, j) {
+    const x = m.list[m.i];
+    if (voiceOn() && m.spokenFor !== m.i && !m.feedback) { m.spokenFor = m.i; setTimeout(() => speak(x.q, { lang: voiceLang() }), 200); }
+    return h('div', { class: 'voice-bar' },
+      h('label', { class: 'small check' }, h('input', { type: 'checkbox', checked: voiceOn(), onchange: (e) => { ctx.state.settings.prepVoice = e.target.checked; save(); if (!e.target.checked) stopSpeaking(); render(); } }), ' Voice mode: hear each question and the feedback, and answer by speaking'),
+      voiceOn() && h('select', { 'aria-label': 'Speaking language', onchange: (e) => { ctx.state.settings.prepVoiceLang = e.target.value; save(); } },
+        [['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['hi-IN', 'Hindi / Hinglish']].map(([v, t]) => h('option', { value: v, selected: voiceLang() === v }, t))),
+      !m.feedback && canListen() && h('button', { class: ui.listening ? 'mic on' : 'mic', 'aria-pressed': String(!!ui.listening), onclick: () => toggleListen(m, j) }, ui.listening ? '■ Stop' : '🎤 Speak my answer'),
+      !m.feedback && ui.listening && h('button', { onclick: () => stopAndCheck(m, j) }, 'Stop and check'),
+      canSpeak() && h('button', { class: 'ghost sm', onclick: () => speak(m.feedback ? feedbackSpeech(m.feedback) : x.q, { lang: voiceLang() }) }, m.feedback ? '🔊 Hear feedback' : '🔊 Hear question'),
+      !canListen() && h('p', { class: 'small muted' }, 'Speaking your answer works in Chrome or Edge. In other browsers, use the microphone on your phone keyboard.'),
+      ui.voiceError && h('p', { class: 'small why', role: 'alert' }, ui.voiceError),
+      ui.listening && h('p', { class: 'small listening', role: 'status' }, 'Listening… speak your answer. Pauses are fine.'),
+      h('p', { class: 'small muted' }, 'Your voice is turned into text by your browser (Chrome uses Google\'s speech service for this). Only the text of your answer is checked; the AI never gets your voice.'));
   }
 
   function record(m) {
@@ -229,14 +272,15 @@ export function makePrepView(ctx) {
       h('div', { class: 'bar' }, h('div', { class: 'small muted' }, `Question ${m.i + 1} of ${m.list.length} · ${x.skill}`), h('div', { class: 'timer', id: 'mock-timer' }, '02:00')),
       h('p', { class: 'mock-q' }, x.q),
       x.why && h('p', { class: 'muted small' }, x.why),
+      voiceBar(m, j),
       ta,
       m.feedback && feedbackView(m.feedback),
       h('div', { class: 'row wrap' },
         !m.feedback && h('button', { disabled: !!ui.busy, onclick: () => check(m, j) }, ui.busy === 'grade' ? 'Checking…' : 'Check my answer'),
-        m.feedback && h('button', { onclick: () => next(m) }, m.i + 1 < m.list.length ? 'Next question' : 'Finish'),
+        m.feedback && h('button', { onclick: () => { stopSpeaking(); next(m); } }, m.i + 1 < m.list.length ? 'Next question' : 'Finish'),
         m.feedback && h('button', { class: 'ghost', onclick: () => { m.feedback = null; render(); } }, 'Edit and re-check'),
         !m.feedback && h('button', { class: 'ghost sm', onclick: () => { m.feedback = { ...scoreAnswer('', x.cover), score: 0, expected: scoreAnswer('', x.cover).expected.join('\n'), strengths: [], improve: [], ai: false }; render(); } }, 'Show expected answer'),
-        h('button', { class: 'ghost sm', onclick: () => end(m) }, 'End')));
+        h('button', { class: 'ghost sm', onclick: () => { stopSpeaking(); if (stopListening) { stopListening(); stopListening = null; ui.listening = false; } end(m); } }, 'End')));
   }
 
   // ---------- Progress across sessions ----------
