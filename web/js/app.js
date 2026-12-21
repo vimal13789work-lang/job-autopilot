@@ -35,6 +35,7 @@ import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLin
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
+import { makeCvTemplatesView } from './cv-templates-view.js';
 import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph, crossKey } from './core/rank.js';
 import { companyKey } from './core/company.js';
 import { AI_PROVIDERS, aiReady, askAI, coverPrompt, cleanCover } from './core/ai.js';
@@ -259,6 +260,8 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 const viewCtx = { h, link, toast, save, render: () => render(), go, jobs, geminiSetup: (...a) => geminiSetup(...a), signIn: () => { try { startGoogleSignIn(); } catch (e) { toast(e.message); } }, companyLogo: (...a) => companyLogo(...a), lakh, STATUS, copyText: (...a) => copyText(...a), get state() { return state; } };
 let viewPrepFn = null;
 const viewPrep = (arg) => (viewPrepFn ||= makePrepView(viewCtx))(arg);
+let viewCvtFn = null;
+const viewCvTemplates = (arg) => (viewCvtFn ||= makeCvTemplatesView(viewCtx))(arg);
 
 let lastHash = null;
 function applyTheme() {
@@ -275,13 +278,13 @@ function render() {
   // Admin tab: only on a device where the owner or an admin has signed in to the admin page,
   // or whose plan email is the owner's. Showing it is a shortcut, not access: Firestore rules decide.
   $('#nav-admin').hidden = !(state.adminDevice || (state.licenseEmail && state.licenseEmail === CONFIG.ownerEmail));
-  for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs') || (r.name === 'skills' && a.dataset.route === 'hub'));
+  for (const a of document.querySelectorAll('nav [data-route]')) a.classList.toggle('active', a.dataset.route === r.name || (r.name === 'job' && a.dataset.route === 'jobs') || (r.name === 'skills' && a.dataset.route === 'hub') || (r.name === 'cvt' && a.dataset.route === 'cv'));
   const due = dueReminders(jobs(), { followUpDays: state.settings.followUpDays }).length;
   $('#nav-badge').textContent = due || '';
   const planLink = $('#plan-link');
   if (planLink) { planLink.hidden = !CONFIG.licensingEnabled; planLink.textContent = planLabel(); }
   renderAccount();
-  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
+  const view = { home: viewHome, jobs: viewJobs, job: viewJob, skills: viewSkillHub, hub: viewSkillHub, cv: viewCv, cvt: viewCvTemplates, prep: viewPrep, settings: viewSettings, data: viewData, plan: viewPlan, admin: viewAdmin }[r.name] || viewHome;
   $('#view').replaceChildren(...[view(r.arg)].flat(Infinity).filter(Boolean));
   if (pageChanged) window.scrollTo(0, 0); // in-page updates keep the scroll position
 }
@@ -1795,7 +1798,7 @@ function viewCv() {
         const cv = await db.loadCv(); if (!cv) return toast('No CV file stored');
         const url = URL.createObjectURL(new Blob([cv.bytes], { type: cv.type || 'application/octet-stream' }));
         const a = h('a', { href: url, download: cv.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-      } }, 'Download stored CV'), h('button', { onclick: () => printCv(p) }, 'Download clean CV (PDF)'))),
+      } }, 'Download stored CV'), h('button', { onclick: () => printCv(p) }, 'Download clean CV (PDF)'), h('button', { onclick: () => go('#cvt') }, 'CV templates →'))),
     p && cvHealthCard(p),
     p && linkedinCard(p),
     p && answerBank(),
