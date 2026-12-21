@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS = {
   autoApproveDelaySec: 600,
   dailyLimit: 10,
   minScore: 50,
+  autoApplyMinScore: 70, // auto-approve (and so auto-apply) only jobs at or above this match
   searchIntervalMin: 360,
   applyGapSec: { min: 90, max: 240 },
   maxResultsPerSearch: 25,

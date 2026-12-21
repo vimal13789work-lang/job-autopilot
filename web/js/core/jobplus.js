@@ -32,9 +32,9 @@ export const wantsImmediate = (j) => /\bimmediate(ly)?\s*(joiner|joining|start)|
 // Salary text to a yearly rupee range when it is clear ("₹12-18 LPA", "10 lakh", "₹80,000 per month")
 export function salaryRange(text) {
   const t = String(text || '').replace(/,/g, '');
-  let m = t.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*(?:lpa|lakh|lakhs|l\b)/i);
+  let m = t.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*(?:lpa|lakhs?|lacs?|lac\b|l\b)/i);
   if (m) return { min: Number(m[1]) * 1e5, max: Number(m[2]) * 1e5 };
-  m = t.match(/(\d+(?:\.\d+)?)\s*(?:lpa|lakh|lakhs)/i);
+  m = t.match(/(\d+(?:\.\d+)?)\s*(?:lpa|lakhs?|lacs?)/i);
   if (m) return { min: Number(m[1]) * 1e5, max: Number(m[1]) * 1e5 };
   m = t.match(/(?:₹|rs\.?|inr)\s*(\d{4,7})\s*(?:-|–|to)\s*(?:₹|rs\.?|inr)?\s*(\d{4,7})\s*(?:\/|per)\s*(?:month|mo)/i);
   if (m) return { min: Number(m[1]) * 12, max: Number(m[2]) * 12 };

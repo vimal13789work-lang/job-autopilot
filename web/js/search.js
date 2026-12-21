@@ -4,42 +4,91 @@ const TPR = { day: 'today', week: 'week', month: 'month' };
 const DAYS = { day: 1, week: 7, month: 30 };
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-// LinkedIn and Naukri are built in: this site's own server (/api/jobs) reads their public listings,
-// so no key or account is needed. Only the job title, city and date filter are sent.
-async function builtIn(source, { keyword, location, datePosted }) {
+// Built-in sources go through this site's own server (/api/jobs), which reads public listings, so most
+// need no key or account. Only the job title, city and date filter are sent (plus the user's own key for
+// Jooble or Careerjet, in a header).
+async function builtIn(source, { keyword, location, datePosted, board, key }) {
   const u = new URL('/api/jobs', siteOrigin());
   u.searchParams.set('source', source);
   u.searchParams.set('q', keyword);
   u.searchParams.set('l', location);
   u.searchParams.set('age', datePosted || 'week');
+  if (board) u.searchParams.set('board', board);
+  const headers = { Accept: 'application/json' };
+  if (key) headers['X-Source-Key'] = key;
   let res;
-  try { res = await fetch(u, { credentials: 'omit', headers: { Accept: 'application/json' } }); } catch {
+  try { res = await fetch(u, { credentials: 'omit', headers }); } catch {
     throw new Error('Could not reach the job search. Check your internet connection.');
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.message || `${source === 'naukri' ? 'Naukri' : 'LinkedIn'} search is not available right now (${res.status})`);
+  const name = SOURCE_NAMES[source];
+  if (!res.ok) throw new Error(body.message || `${name} search is not available right now (${res.status})`);
   return (Array.isArray(body.jobs) ? body.jobs : []).map((j) => ({
     sourceId: String(j.sourceId || ''), title: strip(j.title), company: strip(j.company), location: strip(j.location) || location,
-    description: String(j.description || '').slice(0, 12000), url: safeUrl(j.url), publisher: source === 'naukri' ? 'Naukri' : 'LinkedIn',
+    description: String(j.description || '').slice(0, 12000), url: safeUrl(j.url), publisher: name,
     postedAt: j.postedAt || null, salary: j.salary ? strip(j.salary) : null, experience: j.experience ? strip(j.experience) : undefined,
   })).filter((j) => j.title && j.url);
 }
 const siteOrigin = () => globalThis.location?.origin || 'https://jobs.privacy360.online';
+const SOURCE_NAMES = { linkedin: 'LinkedIn', naukri: 'Naukri', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever', jooble: 'Jooble', careerjet: 'Careerjet' };
+
+// Company career boards ("greenhouse:postman", "lever:company") from Settings
+export function parseBoards(list) {
+  return (list || []).map((b) => String(b).trim().toLowerCase().match(/^(greenhouse|lever):([a-z0-9][a-z0-9-]{1,59})$/)).filter(Boolean).map((m) => ({ type: m[1], board: m[2] }));
+}
+
+async function boardSearch(type, { keyword, location, datePosted, boards = [] }) {
+  const out = [];
+  const errors = [];
+  for (const b of parseBoards(boards).filter((x) => x.type === type)) {
+    try { out.push(...await builtIn(type, { keyword, location, datePosted, board: b.board })); } catch (e) { errors.push(e.message); }
+  }
+  if (!out.length && errors.length) throw new Error(errors[0]);
+  return out;
+}
 
 export const PROVIDERS = {
   linkedin: {
     name: 'LinkedIn (built in, no key needed)',
     keyHelp: 'Public LinkedIn job listings for your titles and cities. You apply on LinkedIn (Easy Apply where available).',
-    builtIn: true,
-    ready: () => true,
+    builtIn: true, ready: () => true,
     search: (o) => builtIn('linkedin', o),
   },
   naukri: {
     name: 'Naukri (built in, no key needed)',
     keyHelp: 'Public Naukri job listings for your titles and cities. You apply on Naukri with your Naukri profile.',
-    builtIn: true,
-    ready: () => true,
+    builtIn: true, ready: () => true,
     search: (o) => builtIn('naukri', o),
+  },
+  remotive: {
+    name: 'Remotive: remote jobs open to India (built in, no key)',
+    keyHelp: 'Remote jobs from Remotive that accept candidates in India or worldwide.',
+    builtIn: true, allCities: true, ready: () => true,
+    search: (o) => builtIn('remotive', o),
+  },
+  greenhouse: {
+    name: 'Company career boards on Greenhouse (built in, no key)',
+    keyHelp: 'Jobs straight from the career pages of companies you list below as greenhouse:company (the name in their boards.greenhouse.io link).',
+    builtIn: true, allCities: true, ready: (k, s) => parseBoards(s?.boards).some((b) => b.type === 'greenhouse'),
+    search: (o) => boardSearch('greenhouse', o),
+  },
+  lever: {
+    name: 'Company career boards on Lever (built in, no key)',
+    keyHelp: 'Jobs straight from the career pages of companies you list below as lever:company (the name in their jobs.lever.co link).',
+    builtIn: true, allCities: true, ready: (k, s) => parseBoards(s?.boards).some((b) => b.type === 'lever'),
+    search: (o) => boardSearch('lever', o),
+  },
+  jooble: {
+    name: 'Jooble (free key)',
+    keyHelp: 'Free API key from jooble.org/api/about (fill the short form; the key arrives by email). Covers many Indian job sites.',
+    ready: (k) => !!k.joobleKey,
+    search: (o, k) => builtIn('jooble', { ...o, key: k.joobleKey }),
+  },
+  careerjet: {
+    name: 'Careerjet India (free partner ID)',
+    keyHelp: 'Free affiliate ID from careerjet.co.in/partners (sign up, then copy your "affid").',
+    ready: (k) => !!k.careerjetAffid,
+    search: (o, k) => builtIn('careerjet', { ...o, key: k.careerjetAffid }),
   },
   jsearch: {
     name: 'JSearch (LinkedIn, Indeed, Naukri, Glassdoor via Google Jobs)',

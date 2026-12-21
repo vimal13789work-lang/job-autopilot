@@ -12,6 +12,7 @@ const Settings = z.object({
   autoApproveDelaySec: z.number().int().min(10).max(7 * 24 * 3600),
   dailyLimit: z.number().int().min(1).max(50),
   minScore: z.number().int().min(0).max(100),
+  autoApplyMinScore: z.number().int().min(0).max(100),
   searchIntervalMin: z.number().int().min(30).max(24 * 60),
   applyGapSec: z.object({ min: z.number().int().min(30).max(3600), max: z.number().int().min(30).max(7200) })
     .refine((g) => g.max >= g.min, 'max must be >= min'),

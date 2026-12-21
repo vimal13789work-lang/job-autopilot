@@ -643,3 +643,13 @@ html[data-size="xl"] .meta, html[data-size="xl"] .small { font-size: 16px; }
 .trend-row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; }
 .comp-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .companies .grid2 { margin: 8px 0; }
+
+/* Company type chips, best picks and the company card */
+.chip.kind-product { background: color-mix(in srgb, #1a7f37 14%, transparent); color: #1a7f37; }
+.chip.kind-startup { background: color-mix(in srgb, #8250df 14%, transparent); color: #8250df; }
+.chip.kind-service { background: color-mix(in srgb, #0969da 12%, transparent); color: #0969da; }
+.chip.kind-agency { background: color-mix(in srgb, #9a6700 14%, transparent); color: #9a6700; }
+.best-picks ol.picks { margin: .5rem 0 0; padding-left: 1.25rem; }
+.best-picks ol.picks li { margin: .25rem 0; }
+.source-chips { margin: .25rem 0 .5rem; }
+.about-company h4 { margin: .75rem 0 .25rem; }

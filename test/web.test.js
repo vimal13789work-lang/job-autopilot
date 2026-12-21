@@ -121,6 +121,11 @@ async function freshPage() {
       url: 'https://www.naukri.com/job-listings-dot-net-core-developer-211224500777', description: 'C#, .NET Core, Azure, SQL Server', salary: '12-18 Lacs PA' }] : [];
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: src, jobs }) });
   });
+  await ctx.route('**/api/company?**', (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name');
+    const profile = /northwind/i.test(name) ? { name: 'Northwind Labs', summary: 'Northwind Labs is a software product company.', hq: 'Noida', founded: 2012, employees: 850, employeesYear: 2025, industry: ['software'], website: 'https://northwind.example', source: 'https://en.wikipedia.org/wiki/Northwind_Labs' } : null;
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ found: !!profile, profile }) });
+  });
   await page.goto(base);
   return { ctx, page, errors, calls, builtIn };
 }
@@ -192,6 +197,11 @@ test('full journey: search, approve, apply, tailor, reminders, skill gap, backup
   await page.goto(`${base}#job/${id}`);
   await page.waitForSelector('text=Tailor your CV for this job');
   assert.match(await page.inputValue('textarea.letter'), /Senior \.NET Developer position at Northwind Labs/);
+  // Company profile from the public lookup, with size, headquarters and typical pay
+  const about = page.locator('.card.about-company');
+  await about.getByText('Northwind Labs is a software product company.').waitFor({ timeout: 10000 });
+  assert.match(await about.innerText(), /Headquarters: Noida; founded 2012; about 850 employees \(2025\)/);
+  assert.match(await about.innerText(), /Typical pay/);
   const soon = new Date(Date.now() + 3600e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   await page.fill('input[aria-label="Interview date and time"]', soon);
   await page.locator('input[aria-label="Interview date and time"]').dispatchEvent('change');

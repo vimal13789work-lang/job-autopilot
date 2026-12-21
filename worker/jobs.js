@@ -1,4 +1,6 @@
-// Built-in job search for the web app: GET /api/jobs?source=linkedin|naukri&q=<title>&l=<city>&age=day|week|month
+// Built-in job search for the web app: GET /api/jobs?source=<source>&q=<title>&l=<city>&age=day|week|month[&board=<company>]
+// Sources: LinkedIn and Naukri (public listings), Remotive (remote jobs), Greenhouse and Lever (company career
+// boards), all without a key; Jooble and Careerjet with the user's own free key, sent in the X-Source-Key header.
 // Browsers cannot call LinkedIn or Naukri directly (CORS), so the Worker fetches their PUBLIC job listings
 // (signed out, no user account or password involved) and returns a small, cleaned JSON list.
 // Results are cached for 30 minutes per search, and each visitor IP is rate limited, to stay polite and free.
@@ -22,17 +24,33 @@ const one = (s) => plain(s).replace(/\s+/g, ' ').trim();
 const pick = (html, re) => (html.match(re) || [])[1] || '';
 
 // ---------- Input ----------
-export function parseQuery(url) {
+// linkedin, naukri, careerjet, jooble: one city per call. remotive (remote jobs), greenhouse and lever
+// (company career boards): all cities in one call, comma separated, filtered here.
+export const SOURCES = ['linkedin', 'naukri', 'careerjet', 'jooble', 'remotive', 'greenhouse', 'lever'];
+const MULTI_CITY = new Set(['remotive', 'greenhouse', 'lever']);
+export function parseQuery(url, headers = new Headers()) {
   const p = url.searchParams;
   const source = p.get('source');
-  if (!['linkedin', 'naukri'].includes(source)) throw new Error('bad source');
+  if (!SOURCES.includes(source)) throw new Error('bad source');
   const q = (p.get('q') || '').replace(/\s+/g, ' ').trim();
   const l = (p.get('l') || '').replace(/\s+/g, ' ').trim();
   if (q.length < 2 || q.length > 80 || /[<>{}]/.test(q)) throw new Error('bad keyword');
-  if (l.length < 2 || l.length > 60 || /[<>{}]/.test(l)) throw new Error('bad location');
+  const maxL = MULTI_CITY.has(source) ? 400 : 60;
+  if (l.length < 2 || l.length > maxL || /[<>{}]/.test(l)) throw new Error('bad location');
   const age = ['day', 'week', 'month'].includes(p.get('age')) ? p.get('age') : 'week';
   const page = Math.max(0, Math.min(4, Number.parseInt(p.get('page') || '0', 10) || 0));
-  return { source, q, l, age, page };
+  const out = { source, q, l, age, page };
+  if (source === 'greenhouse' || source === 'lever') {
+    const board = (p.get('board') || '').toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(board)) throw new Error('bad board');
+    out.board = board;
+  }
+  if (source === 'jooble' || source === 'careerjet') {
+    const key = headers.get('X-Source-Key') || '';
+    if (!/^[\w-]{8,80}$/.test(key)) throw new Error('missing key');
+    out.key = key;
+  }
+  return out;
 }
 
 // ---------- LinkedIn (public, signed-out listings) ----------
@@ -124,6 +142,59 @@ export function parseNaukri(json) {
   return out;
 }
 
+// ---------- Other free sources ----------
+const STOP = new Set(['developer', 'engineer', 'senior', 'sr', 'junior', 'jr', 'lead', 'and', 'the', 'of', 'for', 'software', 'specialist']);
+// The title must contain the keyword's main words (".NET Developer" -> ".net")
+export function titleMatches(title, q) {
+  const t = String(title || '').toLowerCase();
+  const words = q.toLowerCase().split(/[\s/,]+/).filter((w) => w.length >= 2 && !STOP.has(w));
+  if (!words.length) return t.includes(q.toLowerCase());
+  return words.every((w) => t.includes(w) || (w === '.net' && /dot\s*net|\.net|c#/.test(t)) || (w === 'c#' && /c#|\.net/.test(t)));
+}
+// The job's location is one of the user's cities, India in general, or remote
+export function placeMatches(loc, cities) {
+  const x = String(loc || '').toLowerCase();
+  if (!x) return false;
+  if (/\b(remote|anywhere|worldwide|india|apac|asia)\b/.test(x)) return true;
+  return cities.some((c) => { const k = c.toLowerCase().replace(/^greater\s+/, ''); return x.includes(k) || (k === 'gurugram' && x.includes('gurgaon')) || (k === 'gurgaon' && x.includes('gurugram')) || (k === 'bengaluru' && x.includes('bangalore')); });
+}
+const cityList = (l) => l.split(',').map((c) => c.trim()).filter(Boolean).slice(0, 20);
+const day = (v) => { const t = typeof v === 'number' ? v : Date.parse(v || ''); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : null; };
+const httpsOnly = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : ''; } catch { return ''; } };
+
+export function parseRemotive(json, { q }) {
+  return (json?.jobs || []).filter((j) => /\b(india|worldwide|anywhere|asia|apac|global)\b/i.test(j.candidate_required_location || '') && titleMatches(j.title, q)).map((j) => ({
+    sourceId: `remotive:${j.id}`, title: one(j.title), company: one(j.company_name), location: `Remote (${one(j.candidate_required_location)})`,
+    postedAt: day(j.publication_date), url: httpsOnly(j.url), publisher: 'Remotive', description: plain(j.description).slice(0, 12000), salary: one(j.salary) || null,
+  })).filter((j) => j.url);
+}
+export function parseGreenhouse(json, { q, l, board }) {
+  const cities = cityList(l);
+  return (json?.jobs || []).filter((j) => titleMatches(j.title, q) && placeMatches(j.location?.name, cities)).map((j) => ({
+    sourceId: `greenhouse:${board}:${j.id}`, title: one(j.title), company: one(j.company_name || board), location: one(j.location?.name),
+    postedAt: day(j.updated_at), url: httpsOnly(j.absolute_url), publisher: 'Greenhouse', description: plain(decode(j.content || '')).slice(0, 12000), salary: null,
+  })).filter((j) => j.url);
+}
+export function parseLever(json, { q, l, board }) {
+  const cities = cityList(l);
+  return (Array.isArray(json) ? json : []).filter((j) => titleMatches(j.text, q) && placeMatches([j.categories?.location, ...(j.categories?.allLocations || []), j.workplaceType === 'remote' ? 'remote' : ''].join(' '), cities)).map((j) => ({
+    sourceId: `lever:${board}:${j.id}`, title: one(j.text), company: board, location: one(j.categories?.location), postedAt: day(j.createdAt),
+    url: httpsOnly(j.hostedUrl), publisher: 'Lever', description: String(j.descriptionPlain || plain(j.description)).slice(0, 12000), salary: null,
+  })).filter((j) => j.url);
+}
+export function parseJooble(json) {
+  return (json?.jobs || []).map((j) => ({
+    sourceId: `jooble:${String(j.id).replace(/\D/g, '').slice(0, 20)}`, title: one(j.title), company: one(j.company), location: one(j.location),
+    postedAt: day(j.updated), url: httpsOnly(j.link), publisher: 'Jooble', description: plain(j.snippet).slice(0, 12000), salary: one(j.salary) || null,
+  })).filter((j) => j.url && j.title && j.sourceId !== 'jooble:');
+}
+export function parseCareerjet(json) {
+  return (json?.jobs || []).map((j) => ({
+    sourceId: `careerjet:${String(j.url || '').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)}`, title: one(j.title), company: one(j.company),
+    location: one(j.locations), postedAt: day(j.date), url: httpsOnly(j.url), publisher: 'Careerjet', description: plain(j.description).slice(0, 12000), salary: one(j.salary) || null,
+  })).filter((j) => j.url && j.title);
+}
+
 // ---------- Fetching ----------
 class SourceError extends Error { constructor(code, m) { super(m); this.code = code; } }
 
@@ -132,6 +203,11 @@ async function fetchText(fetchFn, url, headers = {}) {
   if ([403, 406, 429, 999].includes(res.status)) throw new SourceError('blocked', `blocked (${res.status})`);
   if (!res.ok) throw new SourceError('upstream', `upstream ${res.status}`);
   return res.text();
+}
+
+async function fetchJson(fetchFn, url) {
+  const text = await fetchText(fetchFn, url, { Accept: 'application/json' });
+  try { return JSON.parse(text); } catch { throw new SourceError('upstream', 'not json'); }
 }
 
 export async function searchSource(query, fetchFn = fetch) {
@@ -143,6 +219,26 @@ export async function searchSource(query, fetchFn = fetch) {
     }));
     return jobs;
   }
+  if (query.source === 'remotive') {
+    const u = new URL('https://remotive.com/api/remote-jobs'); u.searchParams.set('search', query.q); u.searchParams.set('limit', '100');
+    return parseRemotive(await fetchJson(fetchFn, u.toString()), query);
+  }
+  if (query.source === 'greenhouse') return parseGreenhouse(await fetchJson(fetchFn, `https://boards-api.greenhouse.io/v1/boards/${query.board}/jobs?content=true`), query);
+  if (query.source === 'lever') return parseLever(await fetchJson(fetchFn, `https://api.lever.co/v0/postings/${query.board}?mode=json`), query);
+  if (query.source === 'jooble') {
+    const res = await fetchFn(`https://jooble.org/api/${encodeURIComponent(query.key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keywords: query.q, location: /remote/i.test(query.l) ? 'India' : query.l, page: String(query.page + 1), datecreatedfrom: new Date(Date.now() - AGE[query.age] * 864e5).toISOString().slice(0, 10) }) });
+    if (res.status === 401 || res.status === 403) throw new SourceError('key', 'key rejected');
+    if (!res.ok) throw new SourceError('upstream', `upstream ${res.status}`);
+    return parseJooble(await res.json());
+  }
+  if (query.source === 'careerjet') {
+    const u = new URL('http://public.api.careerjet.net/search');
+    for (const [k, v] of Object.entries({ locale_code: 'en_IN', keywords: query.q, location: /remote/i.test(query.l) ? 'India' : query.l, affid: query.key, user_ip: query.ip || '127.0.0.1', user_agent: UA, pagesize: '50', page: String(query.page + 1), sort: 'date' })) u.searchParams.set(k, v);
+    const json = await fetchJson(fetchFn, u.toString());
+    if (json?.type === 'ERROR') throw new SourceError('key', 'careerjet error');
+    return parseCareerjet(json);
+  }
   const text = await fetchText(fetchFn, naukriSearchUrl(query), {
     Accept: 'application/json', appid: '109', systemid: 'Naukri', clientid: 'd3skt0p', Referer: 'https://www.naukri.com/',
   });
@@ -152,6 +248,7 @@ export async function searchSource(query, fetchFn = fetch) {
 }
 
 // ---------- Handler ----------
+const NAMES = { linkedin: 'LinkedIn', naukri: 'Naukri', careerjet: 'Careerjet', jooble: 'Jooble', remotive: 'Remotive', greenhouse: 'Greenhouse', lever: 'Lever' };
 const json = (status, body, cacheSec = 0) => new Response(JSON.stringify(body), {
   status,
   headers: { 'Content-Type': 'application/json', 'Cache-Control': cacheSec ? `public, max-age=${cacheSec}` : 'no-store', 'X-Content-Type-Options': 'nosniff' },
@@ -166,9 +263,10 @@ export function makeJobsHandler({ cache, fetchFn = (...a) => fetch(...a), now = 
     const site = request.headers.get('Sec-Fetch-Site');
     if ((origin && origin !== url.origin) || (site && !['same-origin', 'none'].includes(site))) return json(403, { error: 'forbidden' });
     let query;
-    try { query = parseQuery(url); } catch (e) { return json(400, { error: e.message }); }
+    try { query = parseQuery(url, request.headers); } catch (e) { return json(400, { error: e.message }); }
+    query.ip = request.headers.get('CF-Connecting-IP') || '';
 
-    const key = new Request(`https://cache.jobs/${query.source}/${query.age}/${query.page}/${encodeURIComponent(query.q.toLowerCase())}/${encodeURIComponent(query.l.toLowerCase())}`);
+    const key = new Request(`https://cache.jobs/${query.source}/${query.board || '-'}/${query.age}/${query.page}/${encodeURIComponent(query.q.toLowerCase())}/${encodeURIComponent(query.l.toLowerCase())}`);
     if (cache) { const hit = await cache.match(key); if (hit) return hit; }
 
     // Rate limit per visitor IP (counted per minute; cached answers above do not count)
@@ -183,7 +281,11 @@ export function makeJobsHandler({ cache, fetchFn = (...a) => fetch(...a), now = 
     let jobs;
     try { jobs = await searchSource(query, fetchFn); } catch (e) {
       const code = e.code || 'upstream';
-      return json(502, { error: code, message: code === 'blocked' ? `${query.source === 'naukri' ? 'Naukri' : 'LinkedIn'} did not allow the search right now. Try again later.` : 'The job site did not answer. Try again later.' });
+      const name = NAMES[query.source];
+      const message = code === 'blocked' ? `${name} did not allow the search right now. Try again later.`
+        : code === 'key' ? `${name} did not accept your key. Check it under Settings → Job sources.`
+          : query.board ? `${name} board "${query.board}" was not found or did not answer.` : `${name} did not answer. Try again later.`;
+      return json(502, { error: code, message });
     }
     const res = json(200, { source: query.source, jobs }, CACHE_SEC);
     if (cache && jobs.length) await cache.put(key, res.clone());

@@ -115,7 +115,7 @@ class Engine {
     if (s.approveMode !== 'auto') return 0;
     let n = 0;
     for (const j of Object.values(this.store.jobs)) {
-      if (j.status !== 'pending_approval') continue;
+      if (j.status !== 'pending_approval' || (j.score || 0) < (s.autoApplyMinScore ?? 70)) continue;
       if (this.now() - Date.parse(j.pendingSince || j.foundAt) >= s.autoApproveDelaySec * 1000) {
         this.setStatus(j, 'approved', 'auto', { approvedAt: new Date(this.now()).toISOString() });
         n++;

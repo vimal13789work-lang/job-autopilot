@@ -35,6 +35,8 @@ import { hiddenReason, atsKeywords, icsEvent, funnel, staleDays, portalSearchLin
 import { JOB_SORTS, searchJobs, sortJobs, jobsCsv, companyHistory, jobSummary, coursesForSkills, setupSteps, upcomingWeek } from './core/tracker.js';
 import { inHand, archiveDue, savedSearch, savedHits, dailyQuestions } from './core/autoplus.js';
 import { makePrepView, companyMini, prepTimerStart } from './prep-view.js';
+import { COMPANY_KINDS, companyKind, bestRank, bestPicks, typicalPay, companyParagraph } from './core/rank.js';
+import { companyKey } from './core/company.js';
 import { AI_PROVIDERS, aiReady, askAI } from './core/ai.js';
 import { emptyLearning, dayKey, streak, lastDays, addMinutes, rankPaths, pathProgress, skillDemand, certsForCv, reminderDue } from './core/learning.js';
 
@@ -70,9 +72,9 @@ const DEFAULT_STATE = () => ({
   settings: {
     locations: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Dehradun'], keywords: [], datePosted: 'week', minScore: 50,
     approveMode: 'manual', autoApproveDelaySec: 600, dailyGoal: 10, followUpDays: 7,
-    sources: { linkedin: true, naukri: true, jsearch: true, adzuna: false }, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
+    sources: { linkedin: true, naukri: true, remotive: true, greenhouse: true, lever: true, jooble: true, careerjet: true, jsearch: true, adzuna: false }, boards: [], preferKinds: ['product'], applyMinScore: 70, companyKinds: {}, notifications: false, autoCheckMin: 0, theme: 'system', hiddenCompanies: [], excludeWords: [], dreamCompanies: [], autoArchiveDays: 30, aiProvider: 'gemini', aiModel: '', aiUseCv: false,
   },
-  keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '' },
+  keys: { rapidApiKey: '', adzunaId: '', adzunaKey: '', aiKey: '', joobleKey: '', careerjetAffid: '' },
   prep: { history: [] },
   answers: { phone: '', totalYears: null, noticePeriodDays: null },
   jobs: {}, notified: [], lastSearchAt: null,
@@ -152,7 +154,7 @@ function autoApprove() {
   if (s.approveMode !== 'auto') return;
   let n = 0;
   for (const j of jobs()) {
-    if (j.status === 'new' && !j.archived && Date.now() - Date.parse(j.foundAt) >= s.autoApproveDelaySec * 1000) {
+    if (j.status === 'new' && !j.archived && (j.score || 0) >= (s.applyMinScore ?? 70) && Date.now() - Date.parse(j.foundAt) >= s.autoApproveDelaySec * 1000) {
       j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'auto'; n++;
     }
   }
@@ -328,7 +330,7 @@ function weekCard() {
 }
 
 function setupCard() {
-  const steps = setupSteps(state, { providersReady: Object.entries(PROVIDERS).some(([id, p]) => state.settings.sources[id] && p.ready(state.keys)) });
+  const steps = setupSteps(state, { providersReady: Object.entries(PROVIDERS).some(([id, p]) => state.settings.sources[id] && p.ready(state.keys, state.settings)) });
   const left = steps.filter((x) => !x.done).length;
   if (!left || state.setupHidden) return null;
   const next = steps.find((x) => !x.done);
@@ -519,11 +521,11 @@ async function runSearch({ auto = false } = {}) {
   if (!state.profile) return toast('Upload your CV first');
   if (!plan().canSearch) { toast('Your free trial has ended. Subscribe to keep searching.'); return go('#plan'); }
   const s = state.settings;
-  const providers = Object.entries(PROVIDERS).filter(([id, p]) => s.sources[id] && p.ready(state.keys));
+  const providers = Object.entries(PROVIDERS).filter(([id, p]) => s.sources[id] && p.ready(state.keys, s));
   if (!providers.length) { if (auto) return; toast('Turn on at least one job source under Settings → Job sources'); return go('#settings'); }
   const kws = keywords();
   if (!kws.length) return toast('Add at least one job title under Settings');
-  const calls = providers.length * kws.length * s.locations.length;
+  const calls = providers.reduce((n, [, p]) => n + kws.length * (p.allCities ? 1 : s.locations.length), 0);
   searching = true;
   const btn = $('#btn-search'); if (btn) { btn.disabled = true; btn.textContent = 'Searching…'; }
   let added = 0, found = 0, done = 0;
@@ -535,9 +537,10 @@ async function runSearch({ auto = false } = {}) {
   try {
     outer: for (const [, p] of providers) {
       for (const keyword of kws) {
-        for (const location of s.locations) {
+        // Remote boards and company career boards get all cities in one call
+        for (const location of p.allCities ? [s.locations.join(', ')] : s.locations) {
           try {
-            const list = await p.search({ keyword, location, datePosted: s.datePosted }, state.keys);
+            const list = await p.search({ keyword, location, datePosted: s.datePosted, boards: s.boards }, state.keys);
             found += list.length;
             for (const r of list) {
               const key = jobKey(r);
@@ -572,7 +575,10 @@ async function runSearch({ auto = false } = {}) {
 // ---------- Jobs ----------
 const FILTERS = [['new', 'Awaiting approval'], ['shortlisted', 'Ready to apply'], ['applied', 'Applied'], ['interview', 'Interviews'], ['offer', 'Offers'], ['low_match', 'Low match'], ['closed', 'Closed'], ['all', 'All'], ['archived', 'Archive']];
 
-const jobsUi = { q: '', sort: 'score', view: 'list', source: 'all' };
+const jobsUi = { q: '', sort: 'best', view: 'list', source: 'all', kind: 'all' };
+const rankOpts = () => ({ preferKinds: state.settings.preferKinds || [], all: jobs(), overrides: state.settings.companyKinds || {} });
+const kindOf = (j) => companyKind(j, state.settings.companyKinds || {});
+const myYears = () => state.answers.totalYears ?? state.profile?.totalYears ?? null;
 function viewJobs(filter) {
   filter = FILTERS.some(([f]) => f === filter) ? filter : 'new';
   const everything = jobs();
@@ -583,10 +589,22 @@ function viewJobs(filter) {
   const listBox = h('div', {});
   jobsUi.dups = duplicateIds(all.filter((j) => !['dismissed', 'rejected'].includes(j.status)));
   const drawList = () => {
-    let shown = searchJobs(inTab, jobsUi.q).filter((j) => (!jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source) && (!jobsUi.starred || j.starred) && (!jobsUi.withSalary || salaryRange(j.salary)));
-    shown = jobsUi.sort === 'salary' ? [...shown].sort((a, b) => (salaryRange(b.salary)?.max || 0) - (salaryRange(a.salary)?.max || 0)) : sortJobs(shown, jobsUi.sort, filter);
+    let shown = searchJobs(inTab, jobsUi.q).filter((j) => (!jobsUi.source || jobsUi.source === 'all' || jobSource(j) === jobsUi.source) && (!jobsUi.kind || jobsUi.kind === 'all' || kindOf(j) === jobsUi.kind) && (!jobsUi.starred || j.starred) && (!jobsUi.withSalary || salaryRange(j.salary)));
+    if (jobsUi.sort === 'salary') shown = [...shown].sort((a, b) => (salaryRange(b.salary)?.max || 0) - (salaryRange(a.salary)?.max || 0));
+    else if (jobsUi.sort === 'best' && filter !== 'applied') { const o = rankOpts(); shown = shown.map((j) => [j, bestRank(j, o)]).sort((a, b) => b[1] - a[1] || (b[0].score || 0) - (a[0].score || 0)).map(([j]) => j); }
+    else shown = sortJobs(shown, jobsUi.sort, filter);
+    drawSourceChips();
     listBox.replaceChildren(...(shown.length ? shown.map(jobCard) : [h('div', { class: 'empty' }, jobsUi.q ? 'No jobs match your search.' : all.length ? 'Nothing here.' : 'No jobs yet. Press "Search jobs" or add one manually below.')]));
   };
+  // Every source on one page: one chip per source with its count; tap to show only that source
+  const srcChips = h('div', { class: 'chips scroll source-chips', role: 'group', 'aria-label': 'Job source' });
+  function drawSourceChips() {
+    const counts = {};
+    for (const j of inTab) { const k = jobSource(j); counts[k] = (counts[k] || 0) + 1; }
+    const names = ['all', ...[...JOB_SOURCES, 'Manual', 'Other'].filter((x) => counts[x] || jobsUi.source === x)];
+    srcChips.replaceChildren(...(names.length > 2 || jobsUi.source !== 'all' ? names.map((v) => h('button', { class: `pill ${jobsUi.source === v ? 'on' : ''}`, 'aria-pressed': String(jobsUi.source === v), onclick: () => { jobsUi.source = v; drawList(); } },
+      `${v === 'all' ? 'All sources' : v} `, h('span', { class: 'count' }, String(v === 'all' ? inTab.length : counts[v] || 0)))) : []));
+  }
   drawList();
   const search = h('input', { type: 'search', placeholder: 'Search title, company, city or skill', value: jobsUi.q, 'aria-label': 'Search jobs' });
   search.addEventListener('input', () => { jobsUi.q = search.value.slice(0, 80); drawList(); });
@@ -603,6 +621,7 @@ function viewJobs(filter) {
     filter === 'new' && h('div', { class: 'muted small' }, s.approveMode === 'auto'
       ? `Auto-approve is on: jobs move to "Ready to apply" after ${delayText(s.autoApproveDelaySec)} unless you dismiss them.`
       : 'Approve the jobs you want; they move to "Ready to apply".'),
+    filter === 'new' && bestPicksCard(inTab),
     filter === 'new' && list.length > 1 && !jobsUi.q && h('button', { class: 'ghost', onclick: () => { for (const j of list) { j.status = 'shortlisted'; j.shortlistedAt = new Date().toISOString(); j.approvedBy = 'user'; } save(); render(); } }, 'Approve all'),
     filter === 'new' && inTab.filter((j) => j.score < 40).length > 1 && h('button', { class: 'ghost', onclick: () => {
       const low = inTab.filter((j) => j.score < 40);
@@ -626,19 +645,69 @@ function viewJobs(filter) {
     } }, 'Dismiss jobs older than 30 days'),
     inTab.length > 0 && h('div', { class: 'row wrap job-tools' }, search,
       h('select', { 'aria-label': 'Sort jobs', onchange: (e) => { jobsUi.sort = e.target.value; drawList(); } }, Object.entries(JOB_SORTS).map(([v, t]) => h('option', { value: v, selected: jobsUi.sort === v }, t))),
-      h('select', { 'aria-label': 'Job source', onchange: (e) => { jobsUi.source = e.target.value; drawList(); } }, ['all', ...JOB_SOURCES, 'Manual', 'Other'].map((v) => h('option', { value: v, selected: (jobsUi.source || 'all') === v }, v === 'all' ? 'All sources' : v))),
+      h('select', { 'aria-label': 'Company type', onchange: (e) => { jobsUi.kind = e.target.value; drawList(); } }, [['all', 'All company types'], ...Object.entries(COMPANY_KINDS)].map(([v, t]) => h('option', { value: v, selected: (jobsUi.kind || 'all') === v }, t))),
       h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.starred, onchange: (e) => { jobsUi.starred = e.target.checked; drawList(); } }), ' ★ Starred only'),
       h('label', { class: 'f check' }, h('input', { type: 'checkbox', checked: !!jobsUi.withSalary, onchange: (e) => { jobsUi.withSalary = e.target.checked; drawList(); } }), ' Shows salary')),
     filter !== 'archived' && savedSearchBar(search, drawList),
     filter === 'archived' && h('div', { class: 'muted small' }, state.settings.autoArchiveDays
       ? `Closed, dismissed and low-match jobs move here by themselves after ${state.settings.autoArchiveDays} days, untouched new jobs after ${state.settings.autoArchiveDays + 15}. Press "Restore" to bring one back. Change this in Settings.`
       : 'Auto-archive is off (Settings). Archived jobs stay here until you restore them.'),
+    inTab.length > 0 && srcChips,
     inTab.length > 0 && h('div', { class: 'help kbd-help' }, 'Keyboard: J/K move · A approve · D dismiss · S star · Enter open'),
     listBox,
     portalSearchCard(),
     manualAddCard(),
     all.length > 0 && h('button', { class: 'ghost', onclick: () => download(`job-tracker-${dayKey()}.csv`, jobsCsv(sortJobs(all, 'newest'), STATUS), 'text/csv') }, 'Download tracker (CSV)'),
   ];
+}
+
+// Today's best picks: jobs at or above the apply score, ranked by match, preferred company type, pay and
+// freshness, as many as the daily goal. One tap approves them all.
+function bestPicksCard(inTab) {
+  const s = state.settings;
+  const left = Math.max(0, (s.dailyGoal || 10) - appliedOn(jobs()));
+  const picks = bestPicks(inTab, { minScore: s.applyMinScore ?? 70, limit: left, ...rankOpts() });
+  if (!inTab.length) return null;
+  return h('div', { class: 'card best-picks' },
+    h('div', { class: 'bar' }, h('h3', {}, `Today's best picks (${picks.length})`),
+      picks.length > 0 && h('button', { onclick: () => { for (const { job } of picks) setStatus(job, 'shortlisted'); toast(`${picks.length} job(s) moved to Ready to apply`); render(); } }, `Approve these ${picks.length}`)),
+    h('p', { class: 'muted small' }, picks.length
+      ? `Jobs with a ${s.applyMinScore ?? 70}%+ match, best first (your preferred company types and higher pay rank higher). ${left} more application(s) fit today's goal of ${s.dailyGoal || 10}.`
+      : left ? `No new job has a ${s.applyMinScore ?? 70}%+ match yet. Lower the apply score in Settings or search again later.` : `Today's goal of ${s.dailyGoal || 10} applications is reached.`),
+    picks.length > 0 && h('ol', { class: 'picks' }, picks.map(({ job, rank }) => h('li', {}, h('a', { href: `#job/${encodeURIComponent(job.id)}` }, job.title), ` · ${job.company || 'Company not shown'} · ${job.score}% match · rank ${rank}${kindOf(job) !== 'unknown' ? ` · ${COMPANY_KINDS[kindOf(job)]}` : ''}`))));
+}
+
+// About the company: a short public profile (Wikipedia/Wikidata through /api/company, cached on this
+// device for 30 days), the company type with a one-tap correction, and typical pay at the user's experience.
+const companyLoading = new Set();
+function companyAboutCard(j) {
+  const ck = companyKey(j.company);
+  if (!ck) return null;
+  const cache = (state.companyProfiles ||= {});
+  const entry = cache[ck];
+  const fresh = entry && Date.now() - Date.parse(entry.at) < 30 * 864e5;
+  if (!fresh && !companyLoading.has(ck) && navigator.onLine !== false) {
+    companyLoading.add(ck);
+    fetch(`/api/company?name=${encodeURIComponent(j.company)}`, { credentials: 'omit', headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) { cache[ck] = { at: new Date().toISOString(), profile: b.profile || null }; save(); if (route().name === 'job') render(); } })
+      .catch(() => {}).finally(() => companyLoading.delete(ck));
+  }
+  const p = entry?.profile;
+  const kind = kindOf(j);
+  const pay = typicalPay(j, jobs(), myYears());
+  const lakhs = (st) => (st ? `₹${(st.min / 1e5).toFixed(st.min % 1e5 ? 1 : 0)}–${(st.max / 1e5).toFixed(st.max % 1e5 ? 1 : 0)} lakh a year (from ${st.n} listing${st.n > 1 ? 's' : ''})` : null);
+  const kindSel = h('select', { 'aria-label': 'Company type', onchange: (e) => { const o = (state.settings.companyKinds ||= {}); if (e.target.value === 'auto') delete o[ck]; else o[ck] = e.target.value; save(); render(); } },
+    h('option', { value: 'auto' }, `Detected: ${COMPANY_KINDS[companyKind(j, {})]}`), ...Object.entries(COMPANY_KINDS).filter(([v]) => v !== 'unknown').map(([v, t]) => h('option', { value: v, selected: state.settings.companyKinds?.[ck] === v }, t)));
+  return h('div', { class: 'card about-company' }, h('h3', {}, `Company profile: ${j.company}`),
+    p ? h('p', {}, companyParagraph(p, COMPANY_KINDS[kind]))
+      : h('p', { class: 'muted' }, entry ? 'No public profile was found for this company (common for smaller firms). Use the links below for reviews and size.' : 'Loading the company profile…'),
+    p && h('p', { class: 'muted small' }, p.website && link(p.website, 'Company website'), p.website && ' · ', link(p.source, 'Source: Wikipedia'), ' (public data, may be out of date)'),
+    h('label', { class: 'f' }, h('span', {}, 'Company type'), kindSel),
+    h('h4', {}, `Typical pay${pay.years != null ? ` at ${pay.years} years of experience` : ''}`),
+    h('p', {}, pay.company ? `${j.company}: ${lakhs(pay.company)}${pay.companyAtLevel ? '' : ' (any experience level; none listed for yours yet)'}.` : `${j.company} has not shown pay in the listings found so far.`,
+      pay.market ? ` Similar jobs elsewhere at your level: ${lakhs(pay.market)}.` : ''),
+    h('p', { class: 'muted small' }, 'Pay comes only from listings in your tracker that show a salary, so it grows as you search. For reported salaries see: ',
+      link(`https://www.ambitionbox.com/search?CompanyName=${encodeURIComponent(j.company)}`, 'AmbitionBox'), ' · ', link(`https://www.glassdoor.co.in/Search/results.htm?keyword=${encodeURIComponent(j.company)}`, 'Glassdoor')));
 }
 
 // Open ready-made searches on Naukri, LinkedIn and Indeed in a new tab (titles x cities from Settings)
@@ -733,6 +802,7 @@ function jobCard(j) {
       h('div', { class: 'row wrap match-row' }, h('span', { class: `score ${cls}`, title: 'Match with your CV' }, `${j.score}% match`), j.status === 'new' && h('span', { class: 'tag new' }, 'New'),
         age === 0 && h('span', { class: 'chip fresh' }, 'Today'),
         dream && h('span', { class: 'chip dream' }, '♥ Dream company'),
+        kindOf(j) !== 'unknown' && h('span', { class: `chip kind-${kindOf(j)}` }, COMPANY_KINDS[kindOf(j)]),
         mode && h('span', { class: 'chip' }, mode),
         fit && fit.level !== 'fit' && h('span', { class: 'chip warn', title: fit.text }, fit.level === 'under' ? 'Needs more experience' : 'You may be senior'),
         wantsImmediate(j) && h('span', { class: 'chip', title: 'The listing asks for an immediate or quick joiner' }, 'Immediate joiner'),
@@ -916,6 +986,7 @@ function viewJob(id) {
           state.learning.courses[course.id] ? h('span', { class: 'chip' }, 'Tracking') : h('button', { class: 'ghost sm', onclick: () => { state.learning.courses[course.id] = { status: 'started', at: new Date().toISOString() }; save(); render(); toast('Added to My progress in the Skill Hub'); } }, 'Start')]
           : 'no course listed yet'))),
       h('button', { class: 'ghost sm', onclick: () => { hub.tab = 'interview'; hub.iq = ''; go('#hub'); } }, 'Practise interview questions')),
+    companyAboutCard(j),
     h('div', { class: 'card' }, h('h3', {}, 'Tailor your CV for this job'),
       h('div', { class: 'meter' }, h('div', { class: 'meter-fill', style: null, 'data-pct': t.coverage }), h('span', {}, `${t.coverage}% of the skills this job asks for are in your CV`)),
       h('ul', { class: 'list tips' }, t.suggestions.map((sg) => h('li', { class: `tip ${sg.type}` }, sg.text)))),
@@ -1770,9 +1841,13 @@ function viewSettings() {
       h('div', { class: 'help' }, 'Auto-approve moves new matching jobs to "Ready to apply" after this delay unless you dismiss them:'), delay,
       h('div', { class: 'grid2' },
         num(s, 'dailyGoal', 'Daily application goal', '1 to 50', { min: 1, max: 50 }),
+        num(s, 'applyMinScore', 'Apply only at this match or above (%)', 'Auto-approve and "Today\'s best picks" use only jobs at or above this score. 70 is a good start.', { min: 0, max: 100 }),
         num(s, 'followUpDays', 'Follow-up reminder after (days)', null, { min: 1, max: 60 }),
         h('label', { class: 'f' }, h('span', {}, 'Auto-archive old jobs'), h('select', { 'aria-label': 'Auto-archive old jobs', onchange: (e) => { s.autoArchiveDays = Number(e.target.value); } },
           [[0, 'Off'], [7, 'After 7 days'], [15, 'After 15 days'], [30, 'After 30 days'], [60, 'After 60 days']].map(([v, t]) => h('option', { value: String(v), selected: (s.autoArchiveDays ?? 30) === v }, t))))),
+      h('label', { class: 'f' }, h('span', {}, 'Preferred company types (ranked first)')),
+      h('div', { class: 'row wrap' }, Object.entries(COMPANY_KINDS).filter(([v]) => !['unknown', 'agency'].includes(v)).map(([v, t]) => h('label', { class: 'f check' },
+        h('input', { type: 'checkbox', checked: (s.preferKinds || []).includes(v), onchange: (e) => { s.preferKinds = e.target.checked ? [...new Set([...(s.preferKinds || []), v])] : (s.preferKinds || []).filter((x) => x !== v); } }), ` ${t}`))),
       notifyBox),
     h('div', { class: 'card' }, h('h3', {}, 'New job alerts'),
       h('p', { class: 'muted small' }, 'Recruiters often look at the first applicants. With alerts on, the app checks for new jobs by itself and tells you as soon as a good match appears.'),
@@ -1782,7 +1857,12 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Checks run while the app is open or installed and running in the background (phones may pause it). Turn on notifications above to get an alert. For fully automatic applying, use the desktop tool.')),
     h('div', { class: 'card' }, h('h3', {}, 'Job sources'),
       h('p', { class: 'muted small' }, 'LinkedIn and Naukri work without any key: jobs are searched for the titles and cities above (from your CV if you have not added titles), scored against your CV, and jobs you already have are never added twice. JSearch and Adzuna are optional extras that need your own free API key, stored only on this device (encrypted if you set a password).'),
-      srcBox('linkedin'), srcBox('naukri'),
+      srcBox('linkedin'), srcBox('naukri'), srcBox('remotive'),
+      srcBox('greenhouse'), srcBox('lever'),
+      h('label', { class: 'f' }, h('span', {}, 'Company career boards (greenhouse:company or lever:company)')), listEditor('boards', 'e.g. greenhouse:companyname'),
+      h('div', { class: 'help' }, 'Find the name in the company\'s careers link: boards.greenhouse.io/<name> or jobs.lever.co/<name>. Only jobs in your cities, India or remote are shown.'),
+      srcBox('jooble'), txt(k, 'joobleKey', 'Jooble API key', { type: 'password', autocomplete: 'off' }),
+      srcBox('careerjet'), txt(k, 'careerjetAffid', 'Careerjet partner ID (affid)', { autocomplete: 'off' }),
       srcBox('jsearch'), txt(k, 'rapidApiKey', 'RapidAPI key (JSearch)', { type: 'password', autocomplete: 'off' }),
       srcBox('adzuna'), h('div', { class: 'grid2' }, txt(k, 'adzunaId', 'Adzuna App ID', { autocomplete: 'off' }), txt(k, 'adzunaKey', 'Adzuna App Key', { type: 'password', autocomplete: 'off' }))),
     aiCard(s, k, txt),
@@ -1839,6 +1919,10 @@ function validateSettings(s, k, a) {
   if (s.locations.length > 20 || s.keywords.length > 15) return 'Too many locations or keywords';
   if (!Number.isInteger(s.minScore) || s.minScore < 0 || s.minScore > 100) return 'Minimum match score must be 0–100';
   if (!Number.isInteger(s.dailyGoal) || s.dailyGoal < 1 || s.dailyGoal > 50) return 'Daily goal must be 1–50';
+  if (!Number.isInteger(s.applyMinScore) || s.applyMinScore < 0 || s.applyMinScore > 100) return 'Apply score must be 0–100';
+  if ((s.boards || []).some((b) => !/^(greenhouse|lever):[a-z0-9][a-z0-9-]{1,59}$/i.test(b))) return 'Career boards must look like greenhouse:company or lever:company';
+  if (k.joobleKey && !/^[\w-]{8,80}$/.test(k.joobleKey.trim())) return 'The Jooble key looks wrong';
+  if (k.careerjetAffid && !/^[\w-]{8,80}$/.test(k.careerjetAffid.trim())) return 'The Careerjet ID looks wrong';
   if (!Number.isInteger(s.followUpDays) || s.followUpDays < 1 || s.followUpDays > 60) return 'Follow-up days must be 1–60';
   if (a.phone && !/^[+\d][\d\s-]{6,19}$/.test(a.phone)) return 'Invalid phone number';
   if (a.totalYears !== null && (a.totalYears < 0 || a.totalYears > 60)) return 'Experience must be 0–60 years';

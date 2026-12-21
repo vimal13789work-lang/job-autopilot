@@ -259,6 +259,7 @@
           h('label', { class: 'f' }, h('span', {}, 'Approval mode')), seg('approveMode', [['manual', 'Manual'], ['auto', 'Auto-approve']]),
           h('div', { class: 'help' }, 'Auto-approve: a new job is approved automatically after this delay unless you reject it.'), delayBox,
           h('div', { class: 'grid2' },
+            num(() => s.autoApplyMinScore, (v) => { s.autoApplyMinScore = v; }, 'Auto-approve only at this match or above (%)', 'Lower matches wait for you to approve them.', { min: 0, max: 100 }),
             num(() => s.dailyLimit, (v) => { s.dailyLimit = v; }, 'Daily application limit', '1 to 50. A lower limit is safer for your account (10–15 recommended).', { min: 1, max: 50 }),
             num(() => s.applyGapSec.min, (v) => { s.applyGapSec.min = v; }, 'Minimum gap between applications (seconds)', null, { min: 30 }),
             num(() => s.applyGapSec.max, (v) => { s.applyGapSec.max = v; }, 'Maximum gap between applications (seconds)', null, { min: 30 }))),
