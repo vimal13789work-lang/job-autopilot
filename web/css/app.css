@@ -766,9 +766,8 @@ button.tpl-thumb { display: block; width: 100%; padding: 0; background: #fff; cu
 .cvdoc.one-page h2 { margin: 7pt 0 3pt; }
 .cvdoc.one-page .cv-job { margin: 4pt 0; }
 .tpl-thumbwrap { position: relative; }
-.tpl-overlay { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; justify-content: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.tpl-overlay { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; gap: 6px; justify-content: center; }
 .tpl-overlay button { box-shadow: 0 2px 8px rgba(0,0,0,.25); }
-.tpl:hover .tpl-overlay, .tpl:focus-within .tpl-overlay, .tpl.on .tpl-overlay { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .tpl-overlay { opacity: 1; pointer-events: auto; } }
 button.tpl-thumb { text-align: left; font-weight: 400; color: #111; }
 .tpl-overlay button { white-space: nowrap; }
+.cv-viewer-note { max-width: 860px; margin: 0 auto 10px; }

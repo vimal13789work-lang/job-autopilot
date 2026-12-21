@@ -82,14 +82,14 @@ test('CV templates page in the browser', async () => {
     await page.goto(`${base}#cvt`);
     await page.waitForSelector('.tpl-grid .tpl');
     assert.ok(await page.locator('.tpl').count() >= 20, 'IT is the default filter: 20 IT + general templates');
-    assert.match(await page.locator('.cv-paper').innerText(), /Vimal Kumar[\s\S]*Senior Software Engineer \| Contoso[\s\S]*Migrated 40 microservices/);
+    assert.match(await page.locator('.tpl').first().innerText(), /Vimal Kumar[\s\S]*Senior Software Engineer \| Contoso[\s\S]*Migrated 40 microservices/);
+    assert.strictEqual(await page.locator('#view > .card .cv-paper').count(), 0, 'no separate preview section');
 
     // Field filter
     await page.click('.pill:has-text("Freshers")');
     const names = await page.locator('.tpl-name').allInnerTexts();
     assert.ok(names.some((n) => /Fresher/.test(n)) && !names.some((n) => /Supply chain|Back-end/.test(n)));
-    await page.click('.tpl:has-text("Fresher: education first") .tpl-thumb');
-    assert.match(await page.locator('.cv-paper').innerText(), /Career objective[\s\S]*Education[\s\S]*Internships and experience/i);
+    assert.match(await page.locator('.tpl:has-text("Fresher: education first") .tpl-thumb').innerText(), /Career objective[\s\S]*Education[\s\S]*Internships and experience/i);
 
     // Length filter
     await page.click('.pill:has-text("All fields")');
@@ -101,6 +101,7 @@ test('CV templates page in the browser', async () => {
     // View opens a full preview; Close returns
     await page.locator('.tpl:has-text("Fresher: education first")').getByRole('button', { name: 'View' }).click();
     await page.waitForSelector('.cv-viewer .cv-paper.big');
+    assert.match(await page.locator('.cv-viewer .cv-paper.big').innerText(), /Career objective/i);
     await page.click('.cv-viewer button:has-text("Close")');
     assert.strictEqual(await page.locator('.cv-viewer').count(), 0);
 
@@ -114,7 +115,7 @@ test('CV templates page in the browser', async () => {
     assert.match(await page.locator('.cv-details').innerText(), /LinkedIn profile link/);
     await page.fill('input[aria-label="LinkedIn link"]', 'linkedin.com/in/vimal-kumar');
     await page.locator('input[aria-label="LinkedIn link"]').dispatchEvent('change');
-    await page.waitForFunction(() => /linkedin\.com\/in\/vimal-kumar/.test(document.querySelector('.cv-paper').innerText));
+    await page.waitForFunction(() => /linkedin\.com\/in\/vimal-kumar/.test(document.querySelector('.tpl-thumb').innerText));
     assert.ok(await page.evaluate(() => window.__ja.state.cvEdits.contact.includes('linkedin.com/in/vimal-kumar')));
     assert.ok(!/LinkedIn profile link/.test(await page.locator('.cv-details').innerText()));
     assert.deepStrictEqual(errors, []);

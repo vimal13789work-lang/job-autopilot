@@ -38,7 +38,8 @@ export function makeCvTemplatesView(ctx) {
     const header = h('header', { class: 'cv-header' }, h('div', { class: 'cv-id' }, h('h1', {}, d.name), d.headline && h('div', { class: 'cv-headline' }, d.headline)),
       style !== 'sidebar' && d.contact?.length && h('div', { class: 'cv-contact' }, style === 'splithead' ? d.contact.map((c) => h('div', {}, c)) : d.contact.join('  |  ')));
     const main = sectionOrder(id).map((k) => parts[k]).filter(Boolean);
-    const root = h('div', { class: `cvdoc t-${style} tpl-${id}${meta.pages === 1 ? ' one-page' : ''}`, style: `--cv-accent:${accent}` });
+    const root = h('div', { class: `cvdoc t-${style} tpl-${id}${meta.pages === 1 ? ' one-page' : ''}` });
+    root.style.setProperty('--cv-accent', accent); // CSSOM, allowed by the site's content security policy
     if (style === 'sidebar') {
       root.append(header, h('div', { class: 'cv-cols' },
         h('aside', { class: 'cv-side' },
@@ -108,35 +109,29 @@ export function makeCvTemplatesView(ctx) {
     }
     const d = doc();
     const t = CV_TEMPLATES.find((x) => x.id === ui.tpl) || CV_TEMPLATES[0];
-    const preview = h('div', { class: 'cv-paper' }, renderCv(d, t.id, ui.accent));
     const viewer = ui.viewing && h('div', { class: 'cv-viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${t.name} CV preview`, onclick: (e) => { if (e.target.classList.contains('cv-viewer')) { ui.viewing = false; render(); } } },
       h('div', { class: 'cv-viewer-bar' }, h('b', {}, t.name), h('span', { class: 'grow' }),
         h('button', { onclick: () => download(t.id) }, 'Download PDF'), h('button', { class: 'ghost', onclick: () => { ui.viewing = false; render(); } }, 'Close')),
+      !t.ats && h('p', { class: 'banner warn small cv-viewer-note' }, 'Two-column layouts can be read in the wrong order by job-portal software (ATS). Use this one when you email your CV to a person.'),
       h('div', { class: 'cv-paper big' }, renderCv(d, t.id, ui.accent)));
     if (viewer) setTimeout(() => document.querySelector('.cv-viewer .cv-viewer-bar button:last-child')?.focus(), 0);
     return [
       h('div', { class: 'card' }, h('h2', {}, 'CV templates'),
         h('p', { class: 'muted small' }, 'Every template follows what recruiters and applicant tracking systems (ATS) read best: latest job first, one column, standard headings and real text. Recruiters spend only seconds on a first look, so the important parts come first. Pick one; your details fill in by themselves.'),
+        h('div', { class: 'row wrap' }, h('span', { class: 'small muted' }, 'Colour:'),
+          h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Colour' }, ACCENTS.map((c) => { const b = h('button', { class: `swatch ${ui.accent === c ? 'on' : ''}`, 'aria-label': `Colour ${c}`, 'aria-checked': String(ui.accent === c), role: 'radio', onclick: () => { ui.accent = c; render(); } }); b.style.background = c; return b; }))),
         h('div', { class: 'chips scroll', role: 'group', 'aria-label': 'Field' }, Object.entries(CV_FIELDS).filter(([k]) => k !== 'any').map(([k, v]) => h('button', { class: `pill ${ui.field === k ? 'on' : ''}`, 'aria-pressed': String(ui.field === k), onclick: () => { ui.field = k; render(); } }, v))),
         h('div', { class: 'chips scroll', role: 'group', 'aria-label': 'Length' }, [['all', 'Any length'], ['1', 'Single page'], ['2', 'Multi-page']].map(([k, v]) => h('button', { class: `pill ${ui.pages === k ? 'on' : ''}`, 'aria-pressed': String(ui.pages === k), onclick: () => { ui.pages = k; render(); } }, v))),
         h('div', { class: 'tpl-grid', 'aria-label': 'CV templates' }, CV_TEMPLATES.filter((x) => (ui.field === 'all' || x.field === ui.field || x.field === 'any') && (ui.pages === 'all' || String(x.pages) === ui.pages)).sort((a, b) => (b.field === ui.field) - (a.field === ui.field)).map((x) => h('div', {
           class: `tpl ${x.id === t.id ? 'on' : ''}`,
         }, h('div', { class: 'tpl-thumbwrap' },
           h('button', { class: 'tpl-thumb', 'aria-label': `Choose ${x.name}`, onclick: () => { ui.tpl = x.id; render(); } }, renderCv(d, x.id, ui.accent)),
-          // View and Download right on the template, shown on hover or once it is chosen
+          // View and Download right on each template tile
           h('div', { class: 'tpl-overlay' },
             h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; ui.viewing = true; render(); } }, 'View'),
             h('button', { class: 'sm', onclick: () => { ui.tpl = x.id; download(x.id); } }, 'Download PDF'))),
         h('div', { class: 'tpl-name' }, x.name, x.best && h('span', { class: 'chip ok' }, 'Most recommended'), h('span', { class: 'chip' }, x.pages === 1 ? 'Single page' : 'Multi-page'), x.field !== 'any' && h('span', { class: 'chip' }, CV_FIELDS[x.field]), !x.ats && h('span', { class: 'chip warn' }, 'Not ATS-safe')),
         h('div', { class: 'tpl-about small muted' }, x.about))))),
-      h('div', { class: 'card' },
-        h('div', { class: 'bar' }, h('h3', {}, t.name),
-          h('div', { class: 'row wrap' },
-            h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Colour' }, ACCENTS.map((c) => h('button', { class: `swatch ${ui.accent === c ? 'on' : ''}`, style: `background:${c}`, 'aria-label': `Colour ${c}`, 'aria-checked': String(ui.accent === c), role: 'radio', onclick: () => { ui.accent = c; render(); } }))),
-            h('button', { class: 'ghost', onclick: () => { ui.viewing = true; render(); } }, 'View'),
-            h('button', { onclick: () => download(t.id) }, 'Download PDF'))),
-        !t.ats && h('p', { class: 'banner warn small' }, 'Two-column layouts can be read in the wrong order by ATS software. Use this one when you email your CV to a person; use a one-column template for job portals.'),
-        preview),
       detailsCard(d),
       viewer,
     ];
