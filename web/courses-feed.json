@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-15",
+ "updated": "2027-01-01",
  "note": "Extra Skill Hub courses. Edit this file to add courses; the app loads it on start, so new courses appear without an app update. Fields match web/js/data/courses.js; addedAt (YYYY-MM-DD) shows a New badge for 60 days.",
  "courses": [
   {
@@ -406,14 +406,15 @@
   },
   {
    "id": "ms-azure-ai-fundamentals",
-   "title": "Microsoft Certified: Azure AI Fundamentals",
+   "title": "Microsoft Certified: Azure AI Fundamentals (AI-901)",
    "provider": "Microsoft",
    "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-fundamentals/",
    "level": "beginner",
    "skills": [
     "Generative AI",
     "Machine Learning",
-    "Azure"
+    "Azure",
+    "Python"
    ],
    "cost": "paid",
    "price": "Study material is free; the exam has a fee set by Microsoft (check the current fee in INR on their site)",
@@ -423,7 +424,7 @@
    ],
    "addedAt": "2026-12-15",
    "credential": "exam",
-   "credentialNote": "Pass the exam to earn a Microsoft certification, verifiable through Microsoft Learn and Credly.",
+   "credentialNote": "Pass exam AI-901 to earn the certification, verifiable through Microsoft Learn and Credly. AI-901 replaced AI-900, which retired on 30 June 2026; the new exam focuses on Microsoft Foundry and expects basic Python.",
    "hours": 12,
    "popular": true
   },
@@ -586,6 +587,154 @@
    "hours": 10,
    "popular": false,
    "addedAt": "2026-12-15"
+  },
+  {
+   "id": "anthropic-claude-code-101",
+   "title": "Claude Code 101",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/claude-code-101",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "DevOps"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Anthropic Academy courses give a free certificate of completion after you finish (confirm on the course page).",
+   "hours": 3,
+   "popular": true
+  },
+  {
+   "id": "anthropic-ai-fluency-builders",
+   "title": "AI Fluency for builders",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/ai-fluency-for-builders",
+   "level": "beginner",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Anthropic Academy courses give a free certificate of completion after you finish (confirm on the course page).",
+   "hours": 2
+  },
+  {
+   "id": "anthropic-build-mcp-server",
+   "title": "Build an MCP server",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/build-an-mcp-server",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python",
+    "Integration"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Anthropic Academy courses give a free certificate of completion after you finish (confirm on the course page).",
+   "hours": 3
+  },
+  {
+   "id": "anthropic-claude-platform-101",
+   "title": "Claude Platform 101",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/claude-platform-101",
+   "level": "beginner",
+   "skills": [
+    "Generative AI",
+    "REST API"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Anthropic Academy courses give a free certificate of completion after you finish (confirm on the course page).",
+   "hours": 2
+  },
+  {
+   "id": "anthropic-subagents",
+   "title": "Introduction to subagents",
+   "provider": "Anthropic Academy",
+   "url": "https://academy.claude.com/courses/introduction-to-subagents",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Anthropic Academy courses give a free certificate of completion after you finish (confirm on the course page).",
+   "hours": 1
+  },
+  {
+   "id": "hf-agents-course",
+   "title": "AI Agents Course",
+   "provider": "Hugging Face",
+   "url": "https://huggingface.co/learn/agents-course",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Free certificates: a Fundamentals certificate after Unit 1, and a certificate of completion after Unit 1, one use-case assignment and the final challenge. Needs basic Python.",
+   "hours": 15,
+   "popular": true
+  },
+  {
+   "id": "hf-context-course",
+   "title": "The Context Course: context engineering for code agents",
+   "provider": "Hugging Face",
+   "url": "https://huggingface.co/learn/context-course",
+   "level": "intermediate",
+   "skills": [
+    "Generative AI",
+    "Python"
+   ],
+   "cost": "free",
+   "price": "Free",
+   "format": "course",
+   "lang": [
+    "en"
+   ],
+   "addedAt": "2027-01-01",
+   "credential": "certificate",
+   "credentialNote": "Free course. Context Fundamentals certificate for passing the Unit 1-2 quizzes (70%+); Context Engineering certificate for all Unit 1-5 quizzes plus a capstone project. Needs basic Python and a code agent installed.",
+   "hours": 14
   }
  ]
 }
